@@ -902,11 +902,28 @@
     // =====================================================================
     // 7. PENS & TOOLS UI
     // =====================================================================
+    function toolUsesPenColor(t) {
+    return t === 'pen' || t === 'highlighter' || t === 'bucket' ||
+        t.startsWith('shape-') || t.startsWith('dim-');
+    }
+
+    // Highlighter + Paint Bucket take their color from the active pen.
+    // Their own popovers can still override it until the next pen change.
+    function syncToolColorsToPen(persist = true) {
+    const pen = state.pens.find(p => p.id === state.activePenId);
+    if (!pen) return;
+    state.highlighter.color = pen.color;
+    state.bucket.color = pen.color;
+    if (el.highlighterSwatch) el.highlighterSwatch.style.background = pen.color;
+    if (el.bucketModeLabel) el.bucketModeLabel.style.background = pen.color;
+    if (persist) dbSetSetting('highlighter', state.highlighter);
+    }
+
     function renderPensBar() {
     el.pensContainer.innerHTML = '';
     state.pens.forEach((pen, idx) => {
         const btn = document.createElement('button');
-        btn.className = 'pen-btn' + (state.tool === 'pen' && state.activePenId === pen.id ? ' active' : '');
+        btn.className = 'pen-btn' + (toolUsesPenColor(state.tool) && state.activePenId === pen.id ? ' active' : '');
         const numHint = idx < 9 ? ` [Num ${idx + 1}]` : (idx === 9 ? ' [Num 0]' : '');
         btn.title = `Pen ${idx + 1}${numHint} (${pen.width}px) — Click again to edit (Alt+Drag on canvas to resize)`;
         btn.innerHTML = `
@@ -917,8 +934,9 @@
         if (state.tool === 'pen' && state.activePenId === pen.id) {
             openPenPopover(pen.id, btn);
         } else {
-            state.tool = 'pen';
+            if (!toolUsesPenColor(state.tool)) state.tool = 'pen';
             state.activePenId = pen.id;
+            syncToolColorsToPen();
             state.selectedImageId = null;
             closePopovers();
             updateToolbarUI();
@@ -1163,6 +1181,7 @@
     if (!pen) return;
     pen.color = el.penColorInput.value;
     pen.width = parseFloat(el.penThicknessInput.value);
+    if (pen.id === state.activePenId) syncToolColorsToPen(false);
     if (!penEditRaf) {
         penEditRaf = requestAnimationFrame(() => {
         penEditRaf = null;
@@ -1214,6 +1233,7 @@
         };
         state.pens.push(newPen);
         state.activePenId = newPen.id;
+        syncToolColorsToPen();
         state.tool = 'pen';
         dbSetSetting('pens', state.pens);
         updateToolbarUI();
@@ -1225,6 +1245,7 @@
     state.pens = state.pens.filter(p => p.id !== state.editingPenId);
     if (state.activePenId === state.editingPenId) {
         state.activePenId = state.pens[0].id;
+        syncToolColorsToPen();
     }
     dbSetSetting('pens', state.pens);
     closePopovers();
@@ -8592,6 +8613,7 @@
         const pen = state.pens[nextIdx];
         if (pen && state.activePenId !== pen.id) {
             state.activePenId = pen.id;
+            syncToolColorsToPen();
             renderPensBar();
         }
         if (pen) {
@@ -11119,8 +11141,9 @@
         const targetPen = state.pens[penIdx];
         if (targetPen) {
         e.preventDefault();
-        state.tool = 'pen';
+        if (!toolUsesPenColor(state.tool)) state.tool = 'pen';
         state.activePenId = targetPen.id;
+        syncToolColorsToPen();
         state.selectedImageId = null;
         closePopovers();
         updateToolbarUI();
@@ -11357,6 +11380,7 @@
         state.pens = savedPens;
         state.activePenId = savedPens[0].id;
     }
+    syncToolColorsToPen(false);
     state.theme = await dbGetSetting('theme', 'midnight');
     applyTheme(state.theme);
     const savedSelMode = await dbGetSetting('selectMode', 'box');
