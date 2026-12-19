@@ -590,6 +590,7 @@
     selOpacityInput: document.getElementById('selOpacityInput'),
     selOpacityVal: document.getElementById('selOpacityVal'),
     toolLine: document.getElementById('toolLine'),
+    toolDashLine: document.getElementById('toolDashLine'),
     toolArrow: document.getElementById('toolArrow'),
     geoArrowModeWrap: document.getElementById('geoArrowModeWrap'),
     btnArrowModeEnd: document.getElementById('btnArrowModeEnd'),
@@ -953,6 +954,7 @@
     el.toolSelect.classList.toggle('active', state.tool === 'select' && state.selectMode !== 'lasso');
     if (el.toolLasso) el.toolLasso.classList.toggle('active', state.tool === 'select' && state.selectMode === 'lasso');
     el.toolLine.classList.toggle('active', state.tool === 'shape-line');
+    el.toolDashLine.classList.toggle('active', state.tool === 'shape-dashline');
     el.toolArrow.classList.toggle('active', state.tool === 'shape-arrow');
     el.geoArrowModeWrap.style.display = state.tool === 'shape-arrow' ? 'inline-flex' : 'none';
     el.btnArrowModeEnd.classList.toggle('active', state.arrowMode === 'end');
@@ -2421,14 +2423,14 @@
     const dx = x1 - x0, dy = y1 - y0;
     const pts = [];
 
-    if (tool === 'shape-line' || tool === 'shape-arrow') {
+    if (tool === 'shape-line' || tool === 'shape-dashline' || tool === 'shape-arrow') {
         if (shiftKey) {
         const len = Math.hypot(dx, dy);
         const ang = Math.round(Math.atan2(dy, dx) / (Math.PI / 12)) * (Math.PI / 12);
         x1 = x0 + len * Math.cos(ang);
         y1 = y0 + len * Math.sin(ang);
         }
-        if (tool === 'shape-line') {
+        if (tool === 'shape-line' || tool === 'shape-dashline') {
         pts.push({ x: x0, y: y0, p: 0.5 }, { x: x1, y: y1, p: 0.5 });
         } else {
         const ang = Math.atan2(y1 - y0, x1 - x0);
@@ -2543,6 +2545,7 @@
     const closed = tool === 'shape-rect' || tool === 'shape-triangle' || tool === 'shape-right-triangle' || tool === 'shape-polygon';
     if (closed && pts.length > 1) pts.pop();
     const strokeObj = { id: uid('st'), color, width, points: pts, sharp, closed, _bbox: null };
+    if (tool === 'shape-dashline') strokeObj.dash = true;
     if (tool === 'shape-circle') {
         strokeObj.geoCenter = { x: x0, y: y0 };
         strokeObj.geoRadius = Math.hypot(dx, dy);
@@ -2638,6 +2641,7 @@
     }
 
     el.toolLine.addEventListener('click', () => setShapeTool('shape-line'));
+    el.toolDashLine.addEventListener('click', () => setShapeTool('shape-dashline'));
     el.toolArrow.addEventListener('click', () => setShapeTool('shape-arrow'));
     el.btnArrowModeEnd.addEventListener('click', () => { state.arrowMode = 'end'; updateToolbarUI(); });
     el.btnArrowModeBoth.addEventListener('click', () => { state.arrowMode = 'both'; updateToolbarUI(); });
@@ -6304,6 +6308,11 @@
     if (stroke.sharp) {
         ctx.lineWidth = stroke.width;
         ctx.lineJoin = stroke.closed ? 'miter' : 'round';
+        if (stroke.dash) {
+        const dw = Math.max(1, stroke.width);
+        ctx.lineCap = 'butt';
+        ctx.setLineDash([Math.max(6, dw * 3.5), Math.max(5, dw * 2.5)]);
+        }
         ctx.beginPath();
         ctx.moveTo(pts[0].x, pts[0].y);
         for (let i = 1; i < pts.length; i++) {
