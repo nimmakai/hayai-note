@@ -310,6 +310,7 @@
     clipboard: null,
     contextTarget: { pageIdx: 0, wx: 120, wy: 120 },
     polygonSides: 5,
+    labelSeq: { abc: 0, xyz: 0, pqr: 0, lower: 0 },
     polyDraft: null, // { pageIdx, points[], curPt, color, width, ptrType, lastTapT, lastTapX, lastTapY }
     arrowMode: 'end',
     geoSnapPoint: null,
@@ -841,7 +842,7 @@
     const note = getActiveNote();
     if (!note || state.undoStack.length === 0) return;
     state.redoStack.push(clonePagesData(note));
-    note.pages = state.undoStack.pop();
+    note.pages = state.undoStack.pop(); syncLabelCounters();
     state.selectedImageId = null;
     if (state.activePageIndex >= note.pages.length) {
         state.activePageIndex = Math.max(0, note.pages.length - 1);
@@ -859,7 +860,7 @@
     const note = getActiveNote();
     if (!note || state.redoStack.length === 0) return;
     state.undoStack.push(clonePagesData(note));
-    note.pages = state.redoStack.pop();
+    note.pages = state.redoStack.pop(); syncLabelCounters();
     state.selectedImageId = null;
     if (state.activePageIndex >= note.pages.length) {
         state.activePageIndex = Math.max(0, note.pages.length - 1);
@@ -905,7 +906,7 @@
     // =====================================================================
     function toolUsesPenColor(t) {
     return t === 'pen' || t === 'highlighter' || t === 'bucket' ||
-        t.startsWith('shape-') || t.startsWith('dim-');
+        t.startsWith('shape-') || t.startsWith('dim-') || t.startsWith('label-');
     }
 
     // Highlighter + Paint Bucket take their color from the active pen.
@@ -1000,6 +1001,7 @@
     el.toolDimRadius.classList.toggle('active', state.tool === 'dim-radius');
     el.toolDimAngle.classList.toggle('active', state.tool === 'dim-angle');
     el.toolTrim.classList.toggle('active', state.tool === 'trim');
+    updateLabelButtons();
     const sOpt = state.snapOptions;
     const snapVals = [!!sOpt.endpoint, !!sOpt.intersection, !!sOpt.center, !!sOpt.stroke];
     const snapOnCount = snapVals.filter(Boolean).length;
@@ -1056,10 +1058,10 @@
         else if (zHeld) c.style.cursor = 'zoom-in';
         else if (state.tool === 'select') c.classList.add('cursor-select');
         else if (state.tool === 'text' || state.tool === 'latex') c.style.cursor = 'text';
-        else if (state.tool.startsWith('shape-') || state.tool.startsWith('dim-') || state.tool === 'bucket' || state.tool === 'trim' || state.tool === 'node-edit') c.style.cursor = 'crosshair';
+        else if (state.tool.startsWith('shape-') || state.tool.startsWith('dim-') || state.tool.startsWith('label-') || state.tool === 'bucket' || state.tool === 'trim' || state.tool === 'node-edit') c.style.cursor = 'crosshair';
         else if (state.tool === 'laser') c.style.cursor = 'none';
         else if (state.tool === 'eraser') c.classList.add('cursor-eraser');
-        if (state.tool !== 'text' && state.tool !== 'latex' && !state.tool.startsWith('shape-') && !state.tool.startsWith('dim-') && state.tool !== 'bucket' && state.tool !== 'laser' && state.tool !== 'trim' && state.tool !== 'node-edit' && !zHeld) c.style.cursor = '';
+        if (state.tool !== 'text' && state.tool !== 'latex' && !state.tool.startsWith('shape-') && !state.tool.startsWith('dim-') && !state.tool.startsWith('label-') && state.tool !== 'bucket' && state.tool !== 'laser' && state.tool !== 'trim' && state.tool !== 'node-edit' && !zHeld) c.style.cursor = '';
     });
     if (state.tool !== 'eraser') {
         el.eraserCursor.style.display = 'none';
@@ -4825,7 +4827,7 @@
         equations: (rawObjs.equations || []).filter(o => !o.locked)
     };
     objs.strokes.forEach(s => { s.width = val; s._bbox = null; });
-    objs.texts.forEach(t => { t.fontSize = Math.max(8, val); });
+    objs.texts.forEach(t => { t.fontSize = Math.max(8, val); refitLabel(t); });
     (objs.dims || []).forEach(d => { d.fontSize = Math.max(8, Math.min(36, val)); });
     objs.equations.forEach(eq => {
         const oldSize = eq.fontSize || 26;
@@ -5005,6 +5007,125 @@
     dbSetSetting('penOnly', state.penOnly);
     updateToolbarUI();
     showToast(state.penOnly ? 'Stylus Only mode enabled (touch ignored)' : 'Touch & Stylus drawing enabled');
+    });
+    // =====================================================================
+    // 7E. POINT LABELS (A,B,C / X,Y,Z / P,Q,R / a,b,c)
+    // Labels are regular text objects (so select / move / copy / lock /
+    // z-order / PDF export all work) tagged with labelSeries + labelIdx.
+    // =====================================================================
+    const LABEL_UPPER = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    const LABEL_LOWER = 'abcdefghijklmnopqrstuvwxyz';
+    const LABEL_SERIES = {
+        abc:   { alphabet: LABEL_UPPER, start: 0 },
+        xyz:   { alphabet: LABEL_UPPER, start: 23 },
+        pqr:   { alphabet: LABEL_UPPER, start: 15 },
+        lower: { alphabet: LABEL_LOWER, start: 0 }
+    };
+    const labelMeasureCtx = document.createElement('canvas').getContext('2d');
+
+    // Label font size from pen stroke width. Edit this equation to taste.
+    function labelFontSize(strokeWidth) {
+        return Math.max(16, Math.round(14 + strokeWidth * 3));
+    }
+
+    function getLabelText(series, idx) {
+        const s = LABEL_SERIES[series];
+        if (!s) return '?';
+        const total = s.start + idx;
+        const primes = Math.floor(idx / 26); // after a full cycle: A′, B′ ...
+        return s.alphabet[total % 26] + '\u2032'.repeat(primes);
+    }
+
+    function measureLabelBox(text, fontSize) {
+        labelMeasureCtx.font = `${fontSize}px sans-serif`;
+        const tw = Math.ceil(labelMeasureCtx.measureText(text).width);
+        return { w: tw + 14, h: Math.ceil(fontSize * 1.3 + 4) };
+    }
+
+    // Re-fit a label's box after its font size changed (keeps it centred).
+    function refitLabel(t) {
+        if (!t || !t.labelSeries) return;
+        const cx = t.x + (t.w || 0) / 2, cy = t.y + (t.h || 0) / 2;
+        const box = measureLabelBox(t.text, t.fontSize);
+        t.w = box.w; t.h = box.h; t._w = box.w; t._h = box.h;
+        t.x = cx - box.w / 2; t.y = cy - box.h / 2;
+    }
+
+    // Next letter = highest placed index of that series + 1 (keeps undo/redo sane)
+    function syncLabelCounters() {
+        const note = getActiveNote();
+        if (!note) return;
+        const max = {};
+        for (const pg of note.pages) {
+            const holders = Array.isArray(pg.layers) ? pg.layers : [pg];
+            for (const l of holders) {
+                for (const t of (l.texts || [])) {
+                    if (t.labelSeries && typeof t.labelIdx === 'number') {
+                        max[t.labelSeries] = Math.max(max[t.labelSeries] ?? -1, t.labelIdx);
+                    }
+                }
+            }
+        }
+        for (const k of Object.keys(LABEL_SERIES)) state.labelSeq[k] = (max[k] ?? -1) + 1;
+        updateLabelButtons();
+    }
+
+    function updateLabelButtons() {
+        document.querySelectorAll('.geo-label-btn').forEach((btn) => {
+            const series = btn.dataset.series;
+            btn.textContent = getLabelText(series, state.labelSeq[series] || 0); // shows NEXT letter
+            btn.classList.toggle('active', state.tool === 'label-' + series);
+        });
+    }
+
+    function placeGeoLabel(pageIdx, pt, series) {
+        const note = getActiveNote();
+        if (!note) return;
+        const page = ensurePageLayers(note.pages[pageIdx]);
+        if (!page) return;
+        const layer = getActiveLayer(page);
+        const pen = state.pens.find(p => p.id === state.activePenId) || state.pens[0];
+        if (!layer || !pen) return;
+        const idx = state.labelSeq[series] || 0;
+        const text = getLabelText(series, idx);
+        const fontSize = labelFontSize(pen.width);
+        const box = measureLabelBox(text, fontSize);
+        pushUndoSnapshot();
+        if (!layer.texts) layer.texts = [];
+        layer.texts.push({
+            id: uid('txt'),
+            x: pt.x - box.w / 2,
+            y: pt.y - box.h / 2,
+            w: box.w,
+            h: box.h,
+            text,
+            fontFamily: 'sans-serif',
+            fontSize,
+            color: pen.color,
+            labelSeries: series,
+            labelIdx: idx
+        });
+        state.labelSeq[series] = idx + 1;
+        scheduleSave();
+        updateLabelButtons();
+        renderSinglePage(pageIdx);
+    }
+
+    document.querySelectorAll('.geo-label-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const series = btn.dataset.series;
+            const tool = 'label-' + series;
+            if (state.tool === tool) {
+                state.labelSeq[series] = 0; // tap active tool again = restart sequence
+                showToast(`Labels restart at ${getLabelText(series, 0)}`);
+            } else {
+                state.tool = tool;
+                state.selectedImageId = null;
+                closePopovers();
+            }
+            updateToolbarUI();
+            renderActiveView();
+        });
     });
     el.btnUndo.addEventListener('click', undo);
     el.btnRedo.addEventListener('click', redo);
@@ -5567,6 +5688,7 @@
     state.redoStack = [];
     state.selectedImageId = null;
     state.activePageIndex = 0;
+    syncLabelCounters();
     state.polyDraft = null;
     syncPolyBar();
     state.zoom = 1;
@@ -7851,6 +7973,18 @@
         }
 
         // Custom Polygon: press to position a vertex (drag to fine-tune, snaps), release to commit
+        if (state.tool.startsWith('label-')) {
+        activePointer = {
+            id: e.pointerId,
+            mode: 'label-place',
+            pageIdx,
+            pt,
+            series: state.tool.slice(6),
+            startClientX: e.clientX,
+            startClientY: e.clientY
+        };
+        return;
+        }
         if (state.tool === 'shape-polypen') {
         const pen = state.pens.find(p => p.id === state.activePenId) || state.pens[0];
         if (!pen) return;
@@ -9646,6 +9780,15 @@
         const note = getActiveNote();
         const page = note?.pages[activePointer.pageIdx];
 
+        if (activePointer.mode === 'label-place') {
+        const lp = activePointer;
+        activePointer = null;
+        try { if (canvas.hasPointerCapture && canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+        if (e.type !== 'pointercancel' && Math.hypot(e.clientX - lp.startClientX, e.clientY - lp.startClientY) <= 20) {
+            placeGeoLabel(lp.pageIdx, lp.pt, lp.series);
+        }
+        return;
+        }
         if (activePointer.mode === 'polypen-place') {
         const d = state.polyDraft;
         const pIdx = activePointer.pageIdx;
