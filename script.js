@@ -7554,22 +7554,51 @@
     return true;
     }
 
+    let navRenderCostMs = 0;
+    let navLastFullRender = 0;
+
+    function snapshotNavCacheAfterRender() {
+    const src = el.infiniteCanvas;
+    if (!src || src.width < 1 || src.height < 1) return;
+    navCacheCanvas.width = src.width;
+    navCacheCanvas.height = src.height;
+    const nctx = navCacheCanvas.getContext('2d');
+    nctx.setTransform(1, 0, 0, 1, 0, 0);
+    nctx.drawImage(src, 0, 0);
+    navCachePanX = state.panX;
+    navCachePanY = state.panY;
+    navCacheZoom = state.zoom;
+    navCacheValid = true;
+    }
+
     function scheduleNavRender() {
     if (navRafId !== null) return;
     navRafId = requestAnimationFrame(() => {
         navRafId = null;
         const note = getActiveNote();
-        if (note?.mode === 'infinite' && navCacheValid && renderNavPreview()) {
+        if (!note) return;
+        const now = performance.now();
+        const heavy = navRenderCostMs > 20;
+
+        // Heavy notes: show the bitmap preview between real redraws
+        if (note.mode === 'infinite' && heavy && navCacheValid && (now - navLastFullRender) < 90 && renderNavPreview()) {
         clearTimeout(navSettleTimer);
         navSettleTimer = setTimeout(() => {
             navSettleTimer = null;
             navCacheValid = false;
             renderSinglePage(0);
         }, 120);
-        } else {
+        return;
+        }
+
+        // Normal path: redraw the real scene so off-screen content appears while moving
+        const t0 = performance.now();
         navCacheValid = false;
         renderActiveView();
-        }
+        const cost = performance.now() - t0;
+        navRenderCostMs = navRenderCostMs * 0.7 + cost * 0.3;
+        navLastFullRender = now;
+        if (note.mode === 'infinite' && navRenderCostMs > 20) snapshotNavCacheAfterRender();
     });
     }
 
