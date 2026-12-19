@@ -9,7 +9,8 @@
     const UPDATE_SEEN_KEY = 'hayainote_last_seen_commit';
 
     const PAGE_PRESETS = {
-    A4: { w: 1123, h: 794,  pdfW: 841.89, pdfH: 595.28, label: 'A4' },
+    A4:           { w: 1123, h: 794,  pdfW: 841.89, pdfH: 595.28, label: 'A4' },
+    A4_PORTRAIT:  { w: 794,  h: 1123, pdfW: 595.28, pdfH: 841.89, label: 'A4_PORTRAIT' },
     LETTER:       { w: 1056,  h: 816, pdfW: 792,    pdfH: 612,    label: 'Letter' },
     SLIDE_16_9:   { w: 1120, h: 630,  pdfW: 960,    pdfH: 540,    label: '16:9' },
     SLIDE_4_3:    { w: 960,  h: 720,  pdfW: 720,    pdfH: 540,    label: '4:3' },
@@ -327,8 +328,8 @@
     selectedNodesPageIdx: 0,
     showInfinitePageBorders: false,
     infinitePagePreset: 'A4',
-    infinitePageCustomW: 794,
-    infinitePageCustomH: 1123,
+    infinitePageCustomW: 1123,
+    infinitePageCustomH: 794,
     geoInstruments: {
         ruler: { active: false, x: 140, y: 180, angle: 0, length: 12 * (96 / 2.54), lockedLength: false, lockedAngle: false },
         compass: { active: false, cx: 360, cy: 260, radius: 113.3858, angle: 0, locked: false }
@@ -4908,8 +4909,8 @@
     function getInfinitePageGridSpec() {
     const key = state.infinitePagePreset || 'A4';
     if (key === 'CUSTOM') {
-        const w = Math.max(200, Math.min(4000, Math.round(state.infinitePageCustomW || 794)));
-        const h = Math.max(200, Math.min(4000, Math.round(state.infinitePageCustomH || 1123)));
+        const w = Math.max(200, Math.min(4000, Math.round(state.infinitePageCustomW || 1123)));
+        const h = Math.max(200, Math.min(4000, Math.round(state.infinitePageCustomH || 794)));
         return { key: 'CUSTOM', label: 'Custom', w, h, pdfW: w * 0.75, pdfH: h * 0.75 };
     }
     const preset = PAGE_PRESETS[key] || PAGE_PRESETS.A4;
@@ -5543,10 +5544,10 @@
         mode,
         pageConfig: pageConfig || {
         preset: 'A4',
-        w: 794,
-        h: 1123,
-        pdfW: 595.28,
-        pdfH: 841.89,
+        w: 1123,
+        h: 794,
+        pdfW: 841.89,
+        pdfH: 595.28,
         bg: '#161a23',
         templateDataUrl: null
         },
@@ -5634,8 +5635,8 @@
         const cfg = note.pageConfig || {};
         el.modalPagePreset.value = cfg.preset || 'A4';
         el.customSizeRow.style.display = el.modalPagePreset.value === 'CUSTOM' ? 'grid' : 'none';
-        el.modalCustomW.value = cfg.w || 794;
-        el.modalCustomH.value = cfg.h || 1123;
+        el.modalCustomW.value = cfg.w || 1123;
+        el.modalCustomH.value = cfg.h || 794;
         el.modalPaperBg.value = cfg.bg || '#161a23';
         state.modalTemplateDataUrl = cfg.templateDataUrl || null;
         state.modalTemplateW = cfg.w || null;
@@ -5647,8 +5648,8 @@
         setModalModeSelection('page');
         el.modalPagePreset.value = 'A4';
         el.customSizeRow.style.display = 'none';
-        el.modalCustomW.value = 794;
-        el.modalCustomH.value = 1123;
+        el.modalCustomW.value = 1123;
+        el.modalCustomH.value = 794;
         el.modalPaperBg.value = '#161a23';
         state.modalTemplateDataUrl = null;
         state.modalTemplateW = null;
@@ -11400,8 +11401,8 @@
     state.penOnly = await dbGetSetting('penOnly', false);
     state.showInfinitePageBorders = await dbGetSetting('showInfinitePageBorders', false);
     state.infinitePagePreset = await dbGetSetting('infinitePagePreset', 'A4');
-    state.infinitePageCustomW = await dbGetSetting('infinitePageCustomW', 794);
-    state.infinitePageCustomH = await dbGetSetting('infinitePageCustomH', 1123);
+    state.infinitePageCustomW = await dbGetSetting('infinitePageCustomW', 1123);
+    state.infinitePageCustomH = await dbGetSetting('infinitePageCustomH', 794);
 
     state.notes = await dbGetAllNotes();
     if (state.notes.length === 0) {
