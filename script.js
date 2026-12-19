@@ -309,6 +309,7 @@
     clipboard: null,
     contextTarget: { pageIdx: 0, wx: 120, wy: 120 },
     polygonSides: 5,
+    polyDraft: null, // { pageIdx, points[], curPt, color, width, ptrType, lastTapT, lastTapX, lastTapY }
     arrowMode: 'end',
     geoSnapPoint: null,
     snapOptions: {
@@ -597,6 +598,12 @@
     toolEllipse: document.getElementById('toolEllipse'),
     toolTriangle: document.getElementById('toolTriangle'),
     toolPolygon: document.getElementById('toolPolygon'),
+    toolPolyPen: document.getElementById('toolPolyPen'),
+    polyBar: document.getElementById('polyBar'),
+    polyBarCount: document.getElementById('polyBarCount'),
+    btnPolyUndo: document.getElementById('btnPolyUndo'),
+    btnPolyCancel: document.getElementById('btnPolyCancel'),
+    btnPolyDone: document.getElementById('btnPolyDone'),
     polygonPopover: document.getElementById('polygonPopover'),
     geoPolygonSides: document.getElementById('geoPolygonSides'),
     btnGeoRuler: document.getElementById('btnGeoRuler'),
@@ -936,6 +943,8 @@
     el.toolEllipse.classList.toggle('active', state.tool === 'shape-ellipse');
     el.toolTriangle.classList.toggle('active', state.tool === 'shape-triangle');
     el.toolPolygon.classList.toggle('active', state.tool === 'shape-polygon');
+    el.toolPolyPen.classList.toggle('active', state.tool === 'shape-polypen');
+    if (state.tool !== 'shape-polypen' && state.polyDraft) finishPolyDraft();
     syncPolygonPopover();
     el.btnGeoRuler.classList.toggle('active', state.geoInstruments.ruler.active);
     el.geoRulerAngleWrap.style.display = state.geoInstruments.ruler.active ? 'inline-flex' : 'none';
@@ -2620,6 +2629,92 @@
     el.geoPolygonSides.addEventListener('input', () => {
     state.polygonSides = Math.max(3, Math.min(16, parseInt(el.geoPolygonSides.value, 10) || 5));
     });
+    // =====================================================================
+    // CUSTOM POLYGON TOOL (tap / press to add vertices) — touch & stylus friendly
+    // =====================================================================
+    el.toolPolyPen.addEventListener('click', () => {
+    closePopovers();
+    setShapeTool('shape-polypen');
+    });
+
+    function polyCloseRadius(ptrType, z) {
+    const px = ptrType === 'touch' ? 30 : (ptrType === 'pen' ? 22 : 14);
+    return px / z;
+    }
+
+    function constrainPolyPoint(pt, shiftKey) {
+    const d = state.polyDraft;
+    if (!d || !shiftKey || d.points.length === 0) return pt;
+    const last = d.points[d.points.length - 1];
+    const dx = pt.x - last.x, dy = pt.y - last.y;
+    const len = Math.hypot(dx, dy);
+    const ang = Math.round(Math.atan2(dy, dx) / (Math.PI / 12)) * (Math.PI / 12);
+    return { x: last.x + len * Math.cos(ang), y: last.y + len * Math.sin(ang), p: pt.p };
+    }
+
+    function syncPolyBar() {
+    const d = state.polyDraft;
+    const open = !!d && d.points.length > 0;
+    el.polyBar.classList.toggle('open', open);
+    if (!open) return;
+    const n = d.points.length;
+    el.polyBarCount.textContent = n + (n === 1 ? ' point' : ' points');
+    el.btnPolyDone.textContent = n >= 3 ? 'Close shape' : 'Finish';
+    el.btnPolyDone.disabled = n < 2;
+    }
+
+    function finishPolyDraft() {
+    const d = state.polyDraft;
+    if (!d) return;
+    state.polyDraft = null;
+    state.geoSnapPoint = null;
+    geoSnapCache = null;
+    syncPolyBar();
+    const note = getActiveNote();
+    const page = note ? ensurePageLayers(note.pages[d.pageIdx]) : null;
+    if (!page || d.points.length < 2) { renderActiveView(); return; }
+    const layer = getActiveLayer(page);
+    pushUndoSnapshot();
+    if (!layer.strokes) layer.strokes = [];
+    layer.strokes.push({
+        id: uid('st'),
+        color: d.color,
+        width: d.width,
+        points: d.points.map(p => ({ x: p.x, y: p.y, p: 0.5 })),
+        sharp: true,
+        closed: d.points.length >= 3,
+        _bbox: null
+    });
+    scheduleSave();
+    renderActiveView();
+    }
+
+    function cancelPolyDraft() {
+    if (!state.polyDraft) return;
+    state.polyDraft = null;
+    state.geoSnapPoint = null;
+    geoSnapCache = null;
+    syncPolyBar();
+    renderActiveView();
+    }
+
+    function undoPolyVertex() {
+    const d = state.polyDraft;
+    if (!d) return;
+    d.points.pop();
+    d.lastTapT = 0;
+    if (d.points.length === 0) {
+        state.polyDraft = null;
+    } else {
+        d.curPt = { x: d.points[d.points.length - 1].x, y: d.points[d.points.length - 1].y, p: 0.5 };
+    }
+    syncPolyBar();
+    renderActiveView();
+    }
+
+    el.btnPolyDone.addEventListener('click', finishPolyDraft);
+    el.btnPolyCancel.addEventListener('click', cancelPolyDraft);
+    el.btnPolyUndo.addEventListener('click', undoPolyVertex);
     el.btnGeoRuler.addEventListener('click', () => toggleGeoInstrument('ruler'));
     function getSignedRulerDeg(rad) {
     let d = ((-rad * 180) / Math.PI) % 360;
@@ -5450,6 +5545,8 @@
     state.redoStack = [];
     state.selectedImageId = null;
     state.activePageIndex = 0;
+    state.polyDraft = null;
+    syncPolyBar();
     state.zoom = 1;
     state.panX = 0;
     state.panY = 0;
@@ -6781,6 +6878,54 @@
 
     if (!forExport && (isInfinite || pageIdx === state.activePageIndex)) {
         const zLive = isInfinite ? state.zoom : 1;
+        if (state.polyDraft && state.polyDraft.pageIdx === pageIdx && state.polyDraft.points.length > 0) {
+        const pd = state.polyDraft;
+        const pPts = pd.points;
+        const zP = zLive;
+        const big = pd.ptrType === 'touch' || pd.ptrType === 'pen';
+        const vr = (big ? 6.5 : 4.2) / zP;
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = pd.color;
+        ctx.lineWidth = pd.width;
+        ctx.beginPath();
+        ctx.moveTo(pPts[0].x, pPts[0].y);
+        for (let i = 1; i < pPts.length; i++) ctx.lineTo(pPts[i].x, pPts[i].y);
+        if (pd.curPt) ctx.lineTo(pd.curPt.x, pd.curPt.y);
+        ctx.stroke();
+        if (pd.curPt && pPts.length >= 2) {
+            ctx.globalAlpha = 0.45;
+            ctx.lineWidth = Math.max(1 / zP, pd.width * 0.6);
+            ctx.setLineDash([6 / zP, 4 / zP]);
+            ctx.beginPath();
+            ctx.moveTo(pd.curPt.x, pd.curPt.y);
+            ctx.lineTo(pPts[0].x, pPts[0].y);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.globalAlpha = 1;
+        }
+        const nearFirst = !!pd.curPt && pPts.length >= 3 &&
+            Math.hypot(pd.curPt.x - pPts[0].x, pd.curPt.y - pPts[0].y) <= polyCloseRadius(pd.ptrType, zP);
+        pPts.forEach((p, i) => {
+            const isFirst = i === 0;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, (isFirst && nearFirst ? vr * 1.7 : vr), 0, Math.PI * 2);
+            ctx.fillStyle = (isFirst && nearFirst) ? '#22c55e' : '#ffffff';
+            ctx.fill();
+            ctx.lineWidth = 1.8 / zP;
+            ctx.strokeStyle = isFirst ? '#22c55e' : '#38bdf8';
+            ctx.stroke();
+        });
+        if (activePointer && activePointer.mode === 'polypen-place' && pd.curPt) {
+            ctx.beginPath();
+            ctx.arc(pd.curPt.x, pd.curPt.y, (big ? 13 : 9) / zP, 0, Math.PI * 2);
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = 1.6 / zP;
+            ctx.stroke();
+        }
+        ctx.restore();
+        }
         if (state.dimDraft) {
         drawDimObject(ctx, state.dimDraft, zLive);
         }
@@ -7654,6 +7799,26 @@
         geoSnapCache = getGeoSnapCandidates(page);
         }
 
+        // Custom Polygon: press to position a vertex (drag to fine-tune, snaps), release to commit
+        if (state.tool === 'shape-polypen') {
+        const pen = state.pens.find(p => p.id === state.activePenId) || state.pens[0];
+        if (!pen) return;
+        if (state.polyDraft && state.polyDraft.pageIdx !== pageIdx) finishPolyDraft();
+        const sPt = snapGeoPoint(pt, page, z);
+        if (!state.polyDraft) {
+            state.polyDraft = {
+            pageIdx, points: [], curPt: sPt,
+            color: pen.color, width: pen.width,
+            ptrType: e.pointerType || 'mouse',
+            lastTapT: 0, lastTapX: 0, lastTapY: 0
+            };
+        }
+        state.polyDraft.ptrType = e.pointerType || 'mouse';
+        state.polyDraft.curPt = constrainPolyPoint(sPt, e.shiftKey);
+        activePointer = { id: e.pointerId, mode: 'polypen-place', pageIdx };
+        renderSinglePage(pageIdx);
+        return;
+        }
         // CAD Dimension Tools (AutoCAD style)
         if (state.tool === 'dim-length') {
         const pen = state.pens.find(p => p.id === state.activePenId) || state.pens[0];
@@ -8535,6 +8700,26 @@
         return;
         }
 
+        if (!activePointer && state.tool === 'shape-polypen') {
+        if (e.pointerType !== 'touch') {
+            const note = getActiveNote();
+            const isInf = note?.mode === 'infinite';
+            const pgIdx = isInf ? 0 : fixedPageIdx;
+            const pg = note?.pages[pgIdx];
+            if (pg) {
+            const p = getCanvasPoint(canvas, e, isInf);
+            const zH = isInf ? state.zoom : 1;
+            if (!geoSnapCache || geoSnapCache._page !== pg) geoSnapCache = getGeoSnapCandidates(pg);
+            const sp = snapGeoPoint(p, pg, zH);
+            if (state.polyDraft && state.polyDraft.pageIdx === pgIdx) {
+                state.polyDraft.ptrType = e.pointerType || state.polyDraft.ptrType;
+                state.polyDraft.curPt = constrainPolyPoint(sp, e.shiftKey);
+            }
+            scheduleSelPageRender(pgIdx);
+            }
+        }
+        return;
+        }
         if (!activePointer && state.tool.startsWith('shape-')) {
         const note = getActiveNote();
         const isInf = note?.mode === 'infinite';
@@ -8632,6 +8817,17 @@
         if (!note) return;
         const isInfinite = note.mode === 'infinite';
 
+        if (activePointer.mode === 'polypen-place') {
+        const pgP = note.pages[activePointer.pageIdx];
+        if (pgP && state.polyDraft) {
+            const p = getCanvasPoint(canvas, e, isInfinite);
+            const zH = isInfinite ? state.zoom : 1;
+            const sp = snapGeoPoint(p, pgP, zH);
+            state.polyDraft.curPt = constrainPolyPoint(sp, e.shiftKey);
+            scheduleSelPageRender(activePointer.pageIdx);
+        }
+        return;
+        }
         if (activePointer.mode === 'z-zoom') {
         commitActiveZZoom();
         return;
@@ -9398,6 +9594,48 @@
         const note = getActiveNote();
         const page = note?.pages[activePointer.pageIdx];
 
+        if (activePointer.mode === 'polypen-place') {
+        const d = state.polyDraft;
+        const pIdx = activePointer.pageIdx;
+        const cancelled = e.type === 'pointercancel';
+        activePointer = null;
+        state.geoSnapPoint = null;
+        try { if (canvas.hasPointerCapture && canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+        if (!d) { renderSinglePage(pIdx); return; }
+        if (cancelled) {
+            if (d.points.length === 0) state.polyDraft = null;
+            else d.curPt = { x: d.points[d.points.length - 1].x, y: d.points[d.points.length - 1].y, p: 0.5 };
+            syncPolyBar();
+            renderSinglePage(pIdx);
+            return;
+        }
+        const zE = note?.mode === 'infinite' ? state.zoom : 1;
+        const pt = d.curPt;
+        const now = performance.now();
+        // Double-tap / double-click on the same spot finishes the polygon
+        if (d.points.length >= 1 && (now - d.lastTapT) < 380 &&
+            Math.hypot(e.clientX - d.lastTapX, e.clientY - d.lastTapY) < 28) {
+            finishPolyDraft();
+            return;
+        }
+        // Tapping the first vertex closes the polygon
+        if (d.points.length >= 3 &&
+            Math.hypot(pt.x - d.points[0].x, pt.y - d.points[0].y) <= polyCloseRadius(d.ptrType, zE)) {
+            finishPolyDraft();
+            return;
+        }
+        const last = d.points[d.points.length - 1];
+        if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 2 / zE) {
+            d.points.push({ x: pt.x, y: pt.y, p: 0.5 });
+        }
+        d.lastTapT = now;
+        d.lastTapX = e.clientX;
+        d.lastTapY = e.clientY;
+        d.curPt = { x: pt.x, y: pt.y, p: 0.5 };
+        syncPolyBar();
+        renderSinglePage(pIdx);
+        return;
+        }
         if (activePointer.mode === 'hl-ctrl-switch') {
         el.penSizeHud.style.display = 'none';
         dbSetSetting('highlighter', state.highlighter);
@@ -9741,6 +9979,7 @@
         openCanvasContextMenu(e.clientX, e.clientY, pageIdx, pt.x, pt.y);
     });
     canvas.addEventListener('dblclick', (e) => {
+        if (state.tool === 'shape-polypen') return;
         const note = getActiveNote();
         if (!note) return;
         const isInfinite = note.mode === 'infinite';
@@ -10765,6 +11004,16 @@
         spaceHeld = true;
         spacePanLast = null;
         updateCanvasCursors();
+        }
+    }
+    if (state.polyDraft) {
+        if (e.key === 'Enter') { e.preventDefault(); finishPolyDraft(); return; }
+        if (e.key === 'Escape') { e.preventDefault(); cancelPolyDraft(); return; }
+        if (e.key === 'Backspace' || e.key === 'Delete' ||
+            ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z')) {
+        e.preventDefault();
+        undoPolyVertex();
+        return;
         }
     }
     if (e.code === 'KeyZ' && !e.ctrlKey && !e.metaKey && !e.altKey) {

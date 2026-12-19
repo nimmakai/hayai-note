@@ -1351,3 +1351,40 @@ input[type="range"] {
 .version-badge:hover {
     border-color: var(--accent);
 }
+
+/* ---- Custom Polygon floating controls ---- */
+.poly-bar {
+    position: fixed;
+    bottom: 72px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 46;
+    display: none;
+    align-items: center;
+    gap: 8px;
+    background: var(--bg-panel);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    padding: 6px 8px;
+    box-shadow: var(--shadow-lg);
+    touch-action: manipulation;
+}
+.poly-bar.open { display: flex; }
+.poly-bar .btn { height: 40px; min-width: 44px; padding: 0 14px; }
+.poly-bar-count {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    padding: 0 6px;
+    min-width: 64px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+
+/* ---- Bigger tap targets on touch / stylus tablets ---- */
+@media (pointer: coarse) {
+    .geometry-toolbar { height: 56px; gap: 8px; }
+    .geo-btn { height: 44px; width: 44px; }
+    .geo-arrow-opt { height: 38px; width: 42px; }
+    .geo-arrow-mode-wrap { height: 44px; }
+}
