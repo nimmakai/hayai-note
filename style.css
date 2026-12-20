@@ -1394,17 +1394,52 @@ input[type="range"] {
 .geo-label-section {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 0px;
     flex-shrink: 0;
 }
 .geo-label-btn {
     width: auto;
-    min-width: 40px;
+    min-width: 25px;
     padding: 0 8px;
     font-family: var(--font-sans);
-    font-size: 15px;
+    font-size: 10px;
     font-weight: 700;
 }
 @media (pointer: coarse) {
     .geo-label-btn { min-width: 48px; font-size: 17px; }
+}
+
+
+/* ---- Label letter picker popup (compact, one row) ---- */
+.label-popover.open {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 0;
+    padding: 3px 4px;
+    width: auto;
+    max-width: calc(100vw - 16px);
+    border-radius: var(--radius-md);
+    z-index: 61;
+}
+.label-pick {
+    min-width: 26px;
+    height: 30px;
+    padding: 0 3px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.label-pick:hover { color: var(--text-primary); }
+.label-pick.active {
+    background: var(--accent-dim);
+    color: var(--accent);
+}
+@media (pointer: coarse) {
+    .label-pick { min-width: 34px; height: 40px; font-size: 17px; }
 }

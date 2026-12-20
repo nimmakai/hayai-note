@@ -310,7 +310,7 @@
     clipboard: null,
     contextTarget: { pageIdx: 0, wx: 120, wy: 120 },
     polygonSides: 5,
-    labelSeq: { abc: 0, xyz: 0, pqr: 0, lower: 0 },
+    labelSeq: { abc: 0, ijk: 0, pqr: 0, low1: 0, low2: 0, low3: 0, greek:0},
     polyDraft: null, // { pageIdx, points[], curPt, color, width, ptrType, lastTapT, lastTapX, lastTapY }
     arrowMode: 'end',
     geoSnapPoint: null,
@@ -5013,19 +5013,21 @@
     showToast(state.penOnly ? 'Stylus Only mode enabled (touch ignored)' : 'Touch & Stylus drawing enabled');
     });
     // =====================================================================
-    // 7E. POINT LABELS (A,B,C / X,Y,Z / P,Q,R / a,b,c)
-    // Labels are regular text objects (so select / move / copy / lock /
-    // z-order / PDF export all work) tagged with labelSeries + labelIdx.
+    // 7E. POINT LABELS — six block-limited series with a letter-picker popup
+    // Labels are regular text objects (select / move / copy / lock / z-order /
+    // PDF export all work) tagged with labelSeries, labelIdx and labelT.
     // =====================================================================
-    const LABEL_UPPER = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-    const LABEL_LOWER = 'abcdefghijklmnopqrstuvwxyz';
-    const LABEL_SERIES = {
-        abc:   { alphabet: LABEL_UPPER, start: 0 },
-        xyz:   { alphabet: LABEL_UPPER, start: 23 },
-        pqr:   { alphabet: LABEL_UPPER, start: 15 },
-        lower: { alphabet: LABEL_LOWER, start: 0 }
+    const LABEL_BLOCKS = {
+        abc:  'ABCDEFGH',
+        ijk:  'IJKLMNO',
+        pqr:  'PQRSTUVWXYZ',
+        low1: 'abcdefgh',
+        low2: 'ijklmno',
+        low3: 'pqrstuvwxyz',
+        greek: 'ɑβɣ'
     };
     const labelMeasureCtx = document.createElement('canvas').getContext('2d');
+    let labelPopupOpen = false;
 
     // Label font size from pen stroke width. Edit this equation to taste.
     function labelFontSize(strokeWidth) {
@@ -5033,11 +5035,9 @@
     }
 
     function getLabelText(series, idx) {
-        const s = LABEL_SERIES[series];
-        if (!s) return '?';
-        const total = s.start + idx;
-        const primes = Math.floor(idx / 26); // after a full cycle: A′, B′ ...
-        return s.alphabet[total % 26] + '\u2032'.repeat(primes);
+        const b = LABEL_BLOCKS[series];
+        if (!b) return '?';
+        return b[((idx % b.length) + b.length) % b.length];
     }
 
     function measureLabelBox(text, fontSize) {
@@ -5055,42 +5055,89 @@
         t.x = cx - box.w / 2; t.y = cy - box.h / 2;
     }
 
-    // Next letter = highest placed index of that series + 1 (keeps undo/redo sane)
+    // Next letter = the one after the most recently placed label of that series.
     function syncLabelCounters() {
         const note = getActiveNote();
         if (!note) return;
-        const max = {};
+        const newest = {};
         for (const pg of note.pages) {
             const holders = Array.isArray(pg.layers) ? pg.layers : [pg];
             for (const l of holders) {
                 for (const t of (l.texts || [])) {
-                    if (t.labelSeries && typeof t.labelIdx === 'number') {
-                        max[t.labelSeries] = Math.max(max[t.labelSeries] ?? -1, t.labelIdx);
+                    if (LABEL_BLOCKS[t.labelSeries] && typeof t.labelIdx === 'number') {
+                        const prev = newest[t.labelSeries];
+                        if (!prev || (t.labelT || 0) >= (prev.labelT || 0)) newest[t.labelSeries] = t;
                     }
                 }
             }
         }
-        for (const k of Object.keys(LABEL_SERIES)) state.labelSeq[k] = (max[k] ?? -1) + 1;
+        for (const k of Object.keys(LABEL_BLOCKS)) {
+            const n = LABEL_BLOCKS[k].length;
+            state.labelSeq[k] = newest[k] ? (newest[k].labelIdx + 1) % n : 0;
+        }
         updateLabelButtons();
     }
 
+    // ---- Letter picker popup (below the active label button) ----
+    const labelPopup = document.createElement('div');
+    labelPopup.id = 'labelPopover';
+    labelPopup.className = 'popover label-popover';
+    document.body.appendChild(labelPopup);
+
+    function renderLabelPopup() {
+        const series = state.tool.startsWith('label-') ? state.tool.slice(6) : null;
+        if (!series || !LABEL_BLOCKS[series] || !labelPopupOpen) {
+            labelPopup.classList.remove('open');
+            return;
+        }
+        const block = LABEL_BLOCKS[series];
+        const next = (state.labelSeq[series] || 0) % block.length;
+        labelPopup.innerHTML = '';
+        for (let i = 0; i < block.length; i++) {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'label-pick' + (i === next ? ' active' : '');
+            b.textContent = block[i];
+            b.addEventListener('click', () => {
+                state.labelSeq[series] = i; // loop continues from this letter
+                updateLabelButtons();
+            });
+            labelPopup.appendChild(b);
+        }
+        labelPopup.classList.add('open');
+        const anchor = document.querySelector(`.geo-label-btn[data-series="${series}"]`);
+        if (anchor) {
+            const r = anchor.getBoundingClientRect();
+            const pw = labelPopup.offsetWidth || 260;
+            labelPopup.style.left = Math.min(window.innerWidth - pw - 8, Math.max(8, r.left + r.width / 2 - pw / 2)) + 'px';
+            labelPopup.style.top = (r.bottom + 8) + 'px';
+        }
+    }
+
+    let lastLabelSeries = null;
     function updateLabelButtons() {
+        const curSeries = state.tool.startsWith('label-') ? state.tool.slice(6) : null;
+        if (lastLabelSeries && lastLabelSeries !== curSeries && LABEL_BLOCKS[lastLabelSeries]) {
+            state.labelSeq[lastLabelSeries] = 0;
+        }
+        lastLabelSeries = curSeries;
         document.querySelectorAll('.geo-label-btn').forEach((btn) => {
             const series = btn.dataset.series;
-            btn.textContent = getLabelText(series, state.labelSeq[series] || 0); // shows NEXT letter
             btn.classList.toggle('active', state.tool === 'label-' + series);
         });
+        renderLabelPopup();
     }
 
     function placeGeoLabel(pageIdx, pt, series) {
         const note = getActiveNote();
-        if (!note) return;
+        if (!note || !LABEL_BLOCKS[series]) return;
         const page = ensurePageLayers(note.pages[pageIdx]);
         if (!page) return;
         const layer = getActiveLayer(page);
         const pen = state.pens.find(p => p.id === state.activePenId) || state.pens[0];
         if (!layer || !pen) return;
-        const idx = state.labelSeq[series] || 0;
+        const n = LABEL_BLOCKS[series].length;
+        const idx = (state.labelSeq[series] || 0) % n;
         const text = getLabelText(series, idx);
         const fontSize = labelFontSize(pen.width);
         const box = measureLabelBox(text, fontSize);
@@ -5107,9 +5154,10 @@
             fontSize,
             color: pen.color,
             labelSeries: series,
-            labelIdx: idx
+            labelIdx: idx,
+            labelT: Date.now()
         });
-        state.labelSeq[series] = idx + 1;
+        state.labelSeq[series] = (idx + 1) % n; // loops inside its own block
         scheduleSave();
         updateLabelButtons();
         renderSinglePage(pageIdx);
@@ -5120,10 +5168,11 @@
             const series = btn.dataset.series;
             const tool = 'label-' + series;
             if (state.tool === tool) {
-                state.labelSeq[series] = 0; // tap active tool again = restart sequence
-                showToast(`Labels restart at ${getLabelText(series, 0)}`);
+                labelPopupOpen = !labelPopupOpen; // tap active tool again = show/hide picker
             } else {
                 state.tool = tool;
+                state.labelSeq[series] = 0;
+                labelPopupOpen = true;
                 state.selectedImageId = null;
                 closePopovers();
             }
@@ -5131,6 +5180,10 @@
             renderActiveView();
         });
     });
+    const geoBarForLabels = document.getElementById('geometryToolbar');
+    if (geoBarForLabels) geoBarForLabels.addEventListener('scroll', renderLabelPopup);
+    window.addEventListener('resize', renderLabelPopup);
+
     el.btnUndo.addEventListener('click', undo);
     el.btnRedo.addEventListener('click', redo);
 
@@ -11385,7 +11438,7 @@
     }
 
     window.addEventListener('mousedown', (e) => {
-    if (!e.target.closest('.popover') && !e.target.closest('.pen-btn') && !e.target.closest('#btnNewPen') && !e.target.closest('#toolEraser') && !e.target.closest('#toolBucket') && !e.target.closest('#btnTheme') && !e.target.closest('#toolSelect')) {
+    if (!e.target.closest('.popover') && !e.target.closest('.pen-btn') && !e.target.closest('#btnNewPen') && !e.target.closest('#toolEraser') && !e.target.closest('#toolBucket') && !e.target.closest('#btnTheme') && !e.target.closest('#toolSelect') && !e.target.closest('.geo-label-btn')) {
         closePopovers();
     }
     if (!e.target.closest('#canvasContextMenu')) {
