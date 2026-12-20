@@ -1443,3 +1443,16 @@ input[type="range"] {
 @media (pointer: coarse) {
     .label-pick { min-width: 34px; height: 40px; font-size: 17px; }
 }
+
+/* ---- Arrow style picker popup (compact, one row) ---- */
+.arrow-popover.open {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 3px;
+    padding: 3px 4px;
+    width: auto;
+    max-width: calc(100vw - 16px);
+    border-radius: var(--radius-md);
+    z-index: 61;
+}

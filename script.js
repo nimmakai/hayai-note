@@ -950,13 +950,26 @@
     });
     }
 
+    function renderArrowPopup() {
+    if (!el.geoArrowModeWrap) return;
+    if (state.tool !== 'shape-arrow') {
+        el.geoArrowModeWrap.classList.remove('open');
+        return;
+    }
+    el.geoArrowModeWrap.classList.add('open');
+    const r = el.toolArrow.getBoundingClientRect();
+    const pw = el.geoArrowModeWrap.offsetWidth || 110;
+    el.geoArrowModeWrap.style.left = Math.min(window.innerWidth - pw - 8, Math.max(8, r.left + r.width / 2 - pw / 2)) + 'px';
+    el.geoArrowModeWrap.style.top = (r.bottom + 8) + 'px';
+    }
+
     function updateToolbarUI() {
     el.toolSelect.classList.toggle('active', state.tool === 'select' && state.selectMode !== 'lasso');
     if (el.toolLasso) el.toolLasso.classList.toggle('active', state.tool === 'select' && state.selectMode === 'lasso');
     el.toolLine.classList.toggle('active', state.tool === 'shape-line');
     el.toolDashLine.classList.toggle('active', state.tool === 'shape-dashline');
     el.toolArrow.classList.toggle('active', state.tool === 'shape-arrow');
-    el.geoArrowModeWrap.style.display = state.tool === 'shape-arrow' ? 'inline-flex' : 'none';
+    renderArrowPopup();
     el.btnArrowModeEnd.classList.toggle('active', state.arrowMode === 'end');
     el.btnArrowModeBoth.classList.toggle('active', state.arrowMode === 'both');
     el.btnArrowModeMid.classList.toggle('active', state.arrowMode === 'middle');
@@ -5181,8 +5194,12 @@
         });
     });
     const geoBarForLabels = document.getElementById('geometryToolbar');
-    if (geoBarForLabels) geoBarForLabels.addEventListener('scroll', renderLabelPopup);
+    if (geoBarForLabels) {
+        geoBarForLabels.addEventListener('scroll', renderLabelPopup);
+        geoBarForLabels.addEventListener('scroll', renderArrowPopup);
+    }
     window.addEventListener('resize', renderLabelPopup);
+    window.addEventListener('resize', renderArrowPopup);
 
     el.btnUndo.addEventListener('click', undo);
     el.btnRedo.addEventListener('click', redo);

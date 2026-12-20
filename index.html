@@ -91,6 +91,9 @@
         <button id="toolLatex" class="btn btn-icon" title="Add LaTeX Equation (M)">
           <span style="font-weight:600;font-size:14px;line-height:1;">∑</span>
         </button>
+        <button id="toolGraph" class="btn btn-icon" title="Insert Graph">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M6 16c2.5-6 4.5-6 6.5 0s4 6 6.5-4"/></svg>
+        </button>
         <!-- Add Image -->
         <button id="btnAddImage" class="btn btn-icon" title="Add Image from File (or Ctrl+V from Clipboard)">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
@@ -111,6 +114,9 @@
       <div class="topbar-right">
         <button id="btnInfinitePageBorders" class="btn btn-icon" title="Toggle Page Border Lines (A4 grid in Infinite Mode)" style="display:none;">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="3 2"><rect x="3" y="3" width="18" height="18" rx="1"/><line x1="12" y1="3" x2="12" y2="21"/><line x1="3" y1="12" x2="21" y2="12"/></svg>
+        </button>
+        <button id="btnGeoSnapSettings" class="btn btn-icon active" title="Snapping Options (Toggle endpoints, intersections, centers, stroke edges, or all)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15-4-4 6.75-6.77a7.79 7.79 0 0 1 11 11L13 22l-4-4 6.39-6.36a2.14 2.14 0 0 0-3-3L6 15"/><path d="m5 8 4 4"/><path d="m12 15 4 4"/></svg>
         </button>
         <button id="btnTheme" class="btn btn-icon" title="Switch Theme">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
@@ -138,17 +144,6 @@
       <button id="toolArrow" class="btn geo-btn" title="Arrow (Hold Shift to snap 15°)">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="20" x2="20" y2="4"/><polyline points="10 4 20 4 20 14"/></svg>
       </button>
-      <div id="geoArrowModeWrap" class="geo-arrow-mode-wrap" style="display:none;" title="Arrow Style">
-        <button id="btnArrowModeEnd" type="button" class="btn geo-arrow-opt active" title="One-sided Arrow (End)">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="12" x2="21" y2="12"/><polyline points="15 6 21 12 15 18"/></svg>
-        </button>
-        <button id="btnArrowModeBoth" type="button" class="btn geo-arrow-opt" title="Double-sided Arrow (Both Ends)">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="12" x2="21" y2="12"/><polyline points="8 7 3 12 8 17"/><polyline points="16 7 21 12 16 17"/></svg>
-        </button>
-        <button id="btnArrowModeMid" type="button" class="btn geo-arrow-opt" title="Middle Arrowhead">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="12" x2="22" y2="12"/><polyline points="10 6 16 12 10 18"/></svg>
-        </button>
-      </div>
       <button id="toolRect" class="btn geo-btn" title="Rectangle (Hold Shift for Square)">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="4" y="6" width="16" height="12" rx="1"/></svg>
       </button>
@@ -170,6 +165,7 @@
 
       <div class="divider-v" style="height:18px;"></div>
 
+      <div style="display:none;">
       <button id="btnGeoRuler" class="btn geo-btn" title="Ruler (cm/mm, resizable, snaps to endpoints & intersections)">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.3 8.7 15.3 2.7a1 1 0 0 0-1.4 0l-11 11a1 1 0 0 0 0 1.4l6 6a1 1 0 0 0 1.4 0l11-11a1 1 0 0 0 0-1.4z"/><path d="m7.5 10.5 2 2"/><path d="m10.5 7.5 2 2"/><path d="m13.5 4.5 2 2"/></svg>
       </button>
@@ -203,13 +199,7 @@
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>
       </button>
       <div class="divider-v" style="height:18px;"></div>
-      <button id="toolGraph" class="btn geo-btn" title="Insert Graph (Functions, Equations, Point Table)">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M6 16c2.5-6 4.5-6 6.5 0s4 6 6.5-4"/></svg>
-      </button>
-      <div class="divider-v" style="height:18px;"></div>
-      <button id="btnGeoSnapSettings" class="btn geo-btn active" title="Snapping Options (Toggle endpoints, intersections, centers, stroke edges, or all)">
-        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15-4-4 6.75-6.77a7.79 7.79 0 0 1 11 11L13 22l-4-4 6.39-6.36a2.14 2.14 0 0 0-3-3L6 15"/><path d="m5 8 4 4"/><path d="m12 15 4 4"/></svg>
-      </button>
+      </div>
       <div class="divider-v" style="height:18px;"></div>
       <div id="geoLabelSection" class="geo-label-section" role="group" aria-label="Point labels">
         <button id="toolLabelAbc" type="button" class="btn geo-btn geo-label-btn" data-series="abc" title="Labels A–H (tap again to pick a letter)">ABC</button>
@@ -398,6 +388,19 @@
       <input id="geoPolygonSides" class="geo-sides-input" type="number" min="3" max="16" value="5" style="width:44px;">
       </div>
     </label>
+  </div>
+
+  <!-- Arrow Style Popover -->
+  <div id="geoArrowModeWrap" class="popover arrow-popover" role="group" aria-label="Arrow Style" title="Arrow Style">
+    <button id="btnArrowModeEnd" type="button" class="btn geo-arrow-opt active" title="One-sided Arrow (End)">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="12" x2="21" y2="12"/><polyline points="15 6 21 12 15 18"/></svg>
+    </button>
+    <button id="btnArrowModeBoth" type="button" class="btn geo-arrow-opt" title="Double-sided Arrow (Both Ends)">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="12" x2="21" y2="12"/><polyline points="8 7 3 12 8 17"/><polyline points="16 7 21 12 16 17"/></svg>
+    </button>
+    <button id="btnArrowModeMid" type="button" class="btn geo-arrow-opt" title="Middle Arrowhead">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="12" x2="22" y2="12"/><polyline points="10 6 16 12 10 18"/></svg>
+    </button>
   </div>
 
   <!-- Canvas Right-Click Context Menu -->
