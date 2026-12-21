@@ -4935,7 +4935,7 @@
     if (!page || getSelectionLockState(page).allLocked) return;
     const objs = getSelectedObjects(page);
     pushUndoSnapshot();
-    objs.texts.filter(t => !t.locked).forEach(t => { t.fontFamily = el.selFontSelect.value; });
+    objs.texts.filter(t => !t.locked).forEach(t => { t.fontFamily = el.selFontSelect.value; refitLabel(t); });
     scheduleSave();
     renderActiveView();
     });
@@ -5125,17 +5125,31 @@
         return b[((idx % b.length) + b.length) % b.length];
     }
 
-    function measureLabelBox(text, fontSize) {
-        labelMeasureCtx.font = `${fontSize}px sans-serif`;
-        const tw = Math.ceil(labelMeasureCtx.measureText(text).width);
-        return { w: tw + 14, h: Math.ceil(fontSize * 1.3 + 4) };
+    function measureLabelBox(text, fontSize, fontFamily = 'sans-serif') {
+        labelMeasureCtx.font = `${fontSize}px ${fontFamily}`;
+        const m = labelMeasureCtx.measureText(text);
+        const hasActual =
+            typeof m.actualBoundingBoxAscent === 'number' &&
+            typeof m.actualBoundingBoxDescent === 'number' &&
+            typeof m.actualBoundingBoxLeft === 'number' &&
+            typeof m.actualBoundingBoxRight === 'number';
+        if (hasActual) {
+            return {
+                w: Math.max(1, Math.ceil(m.actualBoundingBoxLeft + m.actualBoundingBoxRight)),
+                h: Math.max(1, Math.ceil(m.actualBoundingBoxAscent + m.actualBoundingBoxDescent))
+            };
+        }
+        return {
+            w: Math.max(1, Math.ceil(m.width)),
+            h: Math.max(1, Math.ceil(fontSize))
+        };
     }
 
-    // Re-fit a label's box after its font size changed (keeps it centred).
+    // Re-fit a label's box after its font size/family/text changed (keeps it centred).
     function refitLabel(t) {
         if (!t || !t.labelSeries) return;
         const cx = t.x + (t.w || 0) / 2, cy = t.y + (t.h || 0) / 2;
-        const box = measureLabelBox(t.text, t.fontSize);
+        const box = measureLabelBox(t.text, t.fontSize, t.fontFamily || 'sans-serif');
         t.w = box.w; t.h = box.h; t._w = box.w; t._h = box.h;
         t.x = cx - box.w / 2; t.y = cy - box.h / 2;
     }
@@ -6620,15 +6634,170 @@
     );
     }
 
+    function segHitsRect(ax, ay, bx, by, rx, ry, rw, rh, radius) {
+    const x2 = rx + rw;
+    const y2 = ry + rh;
+    if ((ax >= rx && ax <= x2 && ay >= ry && ay <= y2) ||
+        (bx >= rx && bx <= x2 && by >= ry && by <= y2)) {
+        return true;
+    }
+    const rSq = radius * radius;
+    return segToSegDistSq(ax, ay, bx, by, rx, ry, x2, ry) <= rSq ||
+            segToSegDistSq(ax, ay, bx, by, x2, ry, x2, y2) <= rSq ||
+            segToSegDistSq(ax, ay, bx, by, x2, y2, rx, y2) <= rSq ||
+            segToSegDistSq(ax, ay, bx, by, rx, y2, rx, ry) <= rSq;
+    }
+
+    function chainLength(pts) {
+    let len = 0;
+    for (let i = 1; i < pts.length; i++) {
+        len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+    }
+    return len;
+    }
+
+    function clipSegmentByCapsule(p0, p1, ax, ay, bx, by, r) {
+    if (segToSegDistSq(p0.x, p0.y, p1.x, p1.y, ax, ay, bx, by) > r * r) return null;
+    const dx = p1.x - p0.x;
+    const dy = p1.y - p0.y;
+    const qa = dx * dx + dy * dy;
+    if (qa < 1e-12) return [0, 1];
+
+    const intervalInCircle = (cx, cy) => {
+        const fx = p0.x - cx;
+        const fy = p0.y - cy;
+        const qb = 2 * (fx * dx + fy * dy);
+        const qc = fx * fx + fy * fy - r * r;
+        const disc = qb * qb - 4 * qa * qc;
+        if (disc < 0) return null;
+        const sd = Math.sqrt(disc);
+        const t0 = Math.max(0, (-qb - sd) / (2 * qa));
+        const t1 = Math.min(1, (-qb + sd) / (2 * qa));
+        return t0 <= t1 ? [t0, t1] : null;
+    };
+
+    const clipHalf = (lo, hi, v0, v1) => {
+        const dv = v1 - v0;
+        if (Math.abs(dv) < 1e-12) return v0 >= 0 ? [lo, hi] : null;
+        const t = -v0 / dv;
+        if (dv > 0) lo = Math.max(lo, t);
+        else hi = Math.min(hi, t);
+        return lo <= hi ? [lo, hi] : null;
+    };
+
+    let tMin = Infinity;
+    let tMax = -Infinity;
+    const merge = (iv) => {
+        if (!iv) return;
+        if (iv[0] < tMin) tMin = iv[0];
+        if (iv[1] > tMax) tMax = iv[1];
+    };
+
+    merge(intervalInCircle(ax, ay));
+    merge(intervalInCircle(bx, by));
+
+    const segLen = Math.hypot(bx - ax, by - ay);
+    if (segLen > 1e-9) {
+        const ux = (bx - ax) / segLen;
+        const uy = (by - ay) / segLen;
+        const nx = -uy;
+        const ny = ux;
+        const s0 = (p0.x - ax) * ux + (p0.y - ay) * uy;
+        const s1 = (p1.x - ax) * ux + (p1.y - ay) * uy;
+        const w0 = (p0.x - ax) * nx + (p0.y - ay) * ny;
+        const w1 = (p1.x - ax) * nx + (p1.y - ay) * ny;
+        let iv = [0, 1];
+        iv = iv && clipHalf(iv[0], iv[1], s0, s1);
+        iv = iv && clipHalf(iv[0], iv[1], segLen - s0, segLen - s1);
+        iv = iv && clipHalf(iv[0], iv[1], w0 + r, w1 + r);
+        iv = iv && clipHalf(iv[0], iv[1], r - w0, r - w1);
+        merge(iv);
+    }
+
+    if (tMin > tMax || tMax - tMin <= 1e-9) return null;
+    return [tMin, tMax];
+    }
+
+    function eraseSharpStrokeByCapsule(stroke, ax, ay, bx, by, effRadius) {
+    const pts = stroke.points;
+    if (!pts || pts.length < 2) return null;
+    const segCount = stroke.closed ? pts.length : pts.length - 1;
+    const lerpPt = (a, b, t) => ({
+        x: a.x + (b.x - a.x) * t,
+        y: a.y + (b.y - a.y) * t,
+        p: (a.p ?? 0.5) + ((b.p ?? 0.5) - (a.p ?? 0.5)) * t
+    });
+
+    const chains = [];
+    let current = [];
+    let touched = false;
+    const flush = () => {
+        if (current.length >= 2 && chainLength(current) >= 0.5) {
+        chains.push(current);
+        }
+        current = [];
+    };
+    const appendPt = (pt) => {
+        if (current.length === 0) {
+        current.push({ x: pt.x, y: pt.y, p: pt.p ?? 0.5 });
+        return;
+        }
+        const last = current[current.length - 1];
+        if (Math.hypot(pt.x - last.x, pt.y - last.y) > 1e-6) {
+        current.push({ x: pt.x, y: pt.y, p: pt.p ?? 0.5 });
+        }
+    };
+
+    for (let i = 0; i < segCount; i++) {
+        const p0 = pts[i];
+        const p1 = pts[(i + 1) % pts.length];
+        const clip = clipSegmentByCapsule(p0, p1, ax, ay, bx, by, effRadius);
+        if (!clip) {
+        appendPt(p0);
+        appendPt(p1);
+        continue;
+        }
+        touched = true;
+        const [t0, t1] = clip;
+        if (t0 > 1e-6) {
+        appendPt(p0);
+        appendPt(lerpPt(p0, p1, t0));
+        }
+        flush();
+        if (t1 < 1 - 1e-6) {
+        appendPt(lerpPt(p0, p1, t1));
+        appendPt(p1);
+        }
+    }
+    flush();
+
+    if (!touched) return null;
+
+    if (stroke.closed && chains.length >= 2) {
+        const first = chains[0];
+        const last = chains[chains.length - 1];
+        const fp = first[0];
+        const lp = last[last.length - 1];
+        if (Math.hypot(fp.x - lp.x, fp.y - lp.y) < 1e-4) {
+        chains[0] = last.concat(first.slice(1));
+        chains.pop();
+        }
+    }
+
+    return chains.map(c => ({ ...stroke, id: uid('st'), points: c, closed: false, _bbox: null }));
+    }
+
     function eraseAtSegment(page, ax, ay, bx, by, radius, mode = 'size') {
     const layer = getActiveLayer(page);
     if (!layer) return false;
     let changed = false;
+    let strokesChanged = false;
     const nextStrokes = [];
 
     for (const stroke of (layer.strokes || [])) {
         if (stroke.locked) { nextStrokes.push(stroke); continue; }
-        const effRadiusSq = (radius + stroke.width * 0.45) ** 2;
+        const effRadius = radius + stroke.width * 0.45;
+        const effRadiusSq = effRadius * effRadius;
 
         if (mode === 'stroke') {
         let hit = false;
@@ -6636,8 +6805,11 @@
         if (pts.length === 1) {
             hit = distToSegmentSq(pts[0].x, pts[0].y, ax, ay, bx, by) <= effRadiusSq;
         } else {
-            for (let i = 0; i < pts.length - 1; i++) {
-            if (segToSegDistSq(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, ax, ay, bx, by) <= effRadiusSq) {
+            const segCount = stroke.closed ? pts.length : pts.length - 1;
+            for (let i = 0; i < segCount; i++) {
+            const p0 = pts[i];
+            const p1 = pts[(i + 1) % pts.length];
+            if (segToSegDistSq(p0.x, p0.y, p1.x, p1.y, ax, ay, bx, by) <= effRadiusSq) {
                 hit = true;
                 break;
             }
@@ -6645,6 +6817,19 @@
         }
         if (hit) {
             changed = true;
+            strokesChanged = true;
+        } else {
+            nextStrokes.push(stroke);
+        }
+        continue;
+        }
+
+        if (stroke.sharp && stroke.points.length >= 2) {
+        const split = eraseSharpStrokeByCapsule(stroke, ax, ay, bx, by, effRadius);
+        if (split) {
+            changed = true;
+            strokesChanged = true;
+            for (const s of split) nextStrokes.push(s);
         } else {
             nextStrokes.push(stroke);
         }
@@ -6660,6 +6845,7 @@
         if (dSq <= effRadiusSq) {
             strokeTouched = true;
             changed = true;
+            strokesChanged = true;
             if (currentSeg.length >= 2) {
             nextStrokes.push({ ...stroke, id: uid('st'), points: currentSeg, closed: false, _bbox: null });
             }
@@ -6676,10 +6862,35 @@
         }
     }
 
-    if (changed) {
+    if (strokesChanged) {
         layer.strokes = nextStrokes;
         geoSnapCache = null;
     }
+
+    if (layer.texts && layer.texts.length) {
+        const nextTexts = [];
+        let labelErased = false;
+        for (const txt of layer.texts) {
+        if (!txt.labelSeries || txt.locked) {
+            nextTexts.push(txt);
+            continue;
+        }
+        const w = txt.w || txt._w || 0;
+        const h = txt.h || txt._h || 0;
+        const box = (w && h) ? { w, h } : measureLabelBox(txt.text || '', txt.fontSize || 20, txt.fontFamily || 'sans-serif');
+        if (segHitsRect(ax, ay, bx, by, txt.x, txt.y, box.w, box.h, radius)) {
+            changed = true;
+            labelErased = true;
+        } else {
+            nextTexts.push(txt);
+        }
+        }
+        if (labelErased) {
+        layer.texts = nextTexts;
+        syncLabelCounters();
+        }
+    }
+
     return changed;
     }
 
@@ -6726,6 +6937,39 @@
     const fontFamily = txt.fontFamily || 'sans-serif';
     ctx.font = `${fontSize}px ${fontFamily}`;
     ctx.fillStyle = txt.color || '#f1f5f9';
+
+    if (txt.labelSeries) {
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'alphabetic';
+        const text = txt.text || '';
+        const m = ctx.measureText(text);
+        const hasActual =
+            typeof m.actualBoundingBoxAscent === 'number' &&
+            typeof m.actualBoundingBoxDescent === 'number' &&
+            typeof m.actualBoundingBoxLeft === 'number' &&
+            typeof m.actualBoundingBoxRight === 'number';
+        if (!txt.w || !txt.h) {
+            const box = measureLabelBox(text, fontSize, fontFamily);
+            if (!txt.w) txt.w = box.w;
+            if (!txt.h) txt.h = box.h;
+        }
+        txt._w = txt.w;
+        txt._h = txt.h;
+        let drawX, drawY;
+        if (hasActual) {
+            const glyphW = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
+            const glyphH = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
+            drawX = txt.x + (txt.w - glyphW) / 2 + m.actualBoundingBoxLeft;
+            drawY = txt.y + (txt.h - glyphH) / 2 + m.actualBoundingBoxAscent;
+        } else {
+            drawX = txt.x + (txt.w - m.width) / 2;
+            drawY = txt.y + txt.h / 2 + fontSize * 0.35;
+        }
+        ctx.fillText(text, drawX, drawY);
+        ctx.restore();
+        return;
+    }
+
     ctx.textBaseline = 'top';
     const lineH = fontSize * 1.3;
     const padX = 4;
@@ -10886,6 +11130,7 @@
         existing.fontFamily = fontFamily;
         existing.fontSize = fontSize;
         existing.color = color;
+        refitLabel(existing);
     } else {
         layer.texts.push({ id: uid('txt'), x: wx, y: wy, w, h, text: textVal, fontFamily, fontSize, color });
     }
