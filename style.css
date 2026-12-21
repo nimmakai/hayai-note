@@ -96,7 +96,7 @@ html, body {
     align-items: center;
     justify-content: safe center;
     padding: 0 12px;
-    gap: 15px;
+    gap: 9px;
     overflow-x: auto;
     scrollbar-width: none;
     z-index: 28;
@@ -266,19 +266,26 @@ html, body {
     pointer-events: none;
 }
 .geo-btn {
-    height: 34px;
-    width: 20px;
-    padding: 0px;
+    height: 30px;
+    width: 30px;
+    padding: 0 6px;
 }
 .geo-btn svg {
     width: 20px;
     height: 20px;
 }
+
 .divider-v {
     width: 1px;
     height: 22px;
     background: var(--border);
     margin: 0 4px;
+    flex-shrink: 0;
+}
+
+.toolbar-blankspace {
+    height: 22px;
+    background: tranparent;
     flex-shrink: 0;
 }
 
@@ -404,17 +411,22 @@ html, body {
 
 /* Sidebar */
 .sidebar {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
     width: 260px;
     background: var(--bg-panel);
     border-right: 1px solid var(--border);
+    box-shadow: var(--shadow-lg);
     display: flex;
     flex-direction: column;
     flex-shrink: 0;
-    transition: margin-left 0.2s ease, opacity 0.2s ease;
+    transition: transform 0.2s ease, opacity 0.2s ease;
     z-index: 20;
 }
 .sidebar.collapsed {
-    margin-left: -260px;
+    transform: translateX(-100%);
     pointer-events: none;
     opacity: 0;
 }
@@ -564,7 +576,7 @@ html, body {
     gap: 6px;
 }
 .note-item-del {
-    opacity: 0;
+    opacity: 1;
     width: 26px;
     height: 26px;
     border-radius: 5px;
@@ -577,9 +589,7 @@ html, body {
     justify-content: center;
     flex-shrink: 0;
 }
-.note-item:hover .note-item-del {
-    opacity: 1;
-}
+
 .note-item-del:hover {
     background: var(--danger-dim);
     color: var(--danger);
@@ -1320,13 +1330,6 @@ input[type="range"] {
 
 /* Responsive adjustments */
 @media (max-width: 768px) {
-    .sidebar {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    box-shadow: var(--shadow-lg);
-    }
     .note-title-input { width: 115px; }
     .save-status, .hide-sm { display: none; }
 }
@@ -1451,6 +1454,19 @@ input[type="range"] {
     align-items: center;
     gap: 3px;
     padding: 3px 4px;
+    width: auto;
+    max-width: calc(100vw - 16px);
+    border-radius: var(--radius-md);
+    z-index: 61;
+}
+
+/* ---- Polygon sides picker popup (compact, one row) ---- */
+.polygon-popover.open {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
     width: auto;
     max-width: calc(100vw - 16px);
     border-radius: var(--radius-md);

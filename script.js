@@ -567,7 +567,6 @@
     toolHighlighter: document.getElementById('toolHighlighter'),
     highlighterSwatch: document.getElementById('highlighterSwatch'),
     highlighterPopover: document.getElementById('highlighterPopover'),
-    btnCloseHighlighterPopover: document.getElementById('btnCloseHighlighterPopover'),
     highlighterSwatches: document.getElementById('highlighterSwatches'),
     highlighterColorInput: document.getElementById('highlighterColorInput'),
     highlighterColorHex: document.getElementById('highlighterColorHex'),
@@ -580,7 +579,6 @@
     toolBucket: document.getElementById('toolBucket'),
     bucketModeLabel: document.getElementById('bucketModeLabel'),
     bucketPopover: document.getElementById('bucketPopover'),
-    btnCloseBucketPopover: document.getElementById('btnCloseBucketPopover'),
     bucketSwatches: document.getElementById('bucketSwatches'),
     bucketColorInput: document.getElementById('bucketColorInput'),
     bucketColorHex: document.getElementById('bucketColorHex'),
@@ -713,8 +711,6 @@
     zoomLabel: document.getElementById('zoomLabel'),
     // Pen Popover
     penPopover: document.getElementById('penPopover'),
-    penPopoverTitle: document.getElementById('penPopoverTitle'),
-    btnClosePenPopover: document.getElementById('btnClosePenPopover'),
     penSwatches: document.getElementById('penSwatches'),
     penColorInput: document.getElementById('penColorInput'),
     penColorHex: document.getElementById('penColorHex'),
@@ -724,10 +720,8 @@
     btnSavePen: document.getElementById('btnSavePen'),
     // Eraser Popover
     eraserPopover: document.getElementById('eraserPopover'),
-    btnCloseEraserPopover: document.getElementById('btnCloseEraserPopover'),
     btnEraserModeSize: document.getElementById('btnEraserModeSize'),
     btnEraserModeStroke: document.getElementById('btnEraserModeStroke'),
-    eraserRadiusLabel: document.getElementById('eraserRadiusLabel'),
     eraserRadiusInput: document.getElementById('eraserRadiusInput'),
     eraserRadiusVal: document.getElementById('eraserRadiusVal'),
     // Note Modal
@@ -935,8 +929,12 @@
         <span class="pen-size-label">${pen.width}</span>
         `;
         btn.addEventListener('click', (e) => {
-        if (state.tool === 'pen' && state.activePenId === pen.id) {
+        if (toolUsesPenColor(state.tool) && state.activePenId === pen.id) {
+            if (el.penPopover.classList.contains('open') && state.editingPenId === pen.id) {
+            closePopovers();
+            } else {
             openPenPopover(pen.id, btn);
+            }
         } else {
             if (!toolUsesPenColor(state.tool)) state.tool = 'pen';
             state.activePenId = pen.id;
@@ -954,6 +952,9 @@
     function renderArrowPopup() {
     if (!el.geoArrowModeWrap) return;
     if (state.tool !== 'shape-arrow') {
+        arrowPopupOpen = false;
+    }
+    if (state.tool !== 'shape-arrow' || !arrowPopupOpen) {
         el.geoArrowModeWrap.classList.remove('open');
         return;
     }
@@ -1054,7 +1055,6 @@
     el.eraserSizeLabel.textContent = state.eraserMode === 'stroke' ? 'Stroke' : state.eraserRadius;
     el.btnEraserModeSize.classList.toggle('active', state.eraserMode === 'size');
     el.btnEraserModeStroke.classList.toggle('active', state.eraserMode === 'stroke');
-    el.eraserRadiusLabel.textContent = state.eraserMode === 'stroke' ? 'Hit Radius' : 'Size (Radius)';
     el.btnPressure.classList.toggle('active', state.pressureEnabled);
     el.btnPenOnly.classList.toggle('active', state.penOnly);
     if (el.btnInfinitePageBorders) {
@@ -1088,6 +1088,11 @@
     }
     }
 
+    let arrowPopupOpen = false;
+    let polygonPopupOpen = false;
+    let labelPopupOpen = false;
+    let labelPopup = null;
+
     function closePopovers() {
     el.penPopover.classList.remove('open');
     el.eraserPopover.classList.remove('open');
@@ -1096,6 +1101,12 @@
     el.bucketPopover.classList.remove('open');
     el.highlighterPopover.classList.remove('open');
     el.snapPopover.classList.remove('open');
+    if (el.polygonPopover) el.polygonPopover.classList.remove('open');
+    polygonPopupOpen = false;
+    if (el.geoArrowModeWrap) el.geoArrowModeWrap.classList.remove('open');
+    arrowPopupOpen = false;
+    if (labelPopup) labelPopup.classList.remove('open');
+    labelPopupOpen = false;
     if (el.infGridPopover) el.infGridPopover.classList.remove('open');
     }
 
@@ -1132,27 +1143,44 @@
     }
     }
 
+    function getPopoverTop(anchor) {
+    const rect = anchor.getBoundingClientRect();
+    const geoBar = document.getElementById('geometryToolbar');
+    if (geoBar && anchor.closest('.topbar')) {
+        const barRect = geoBar.getBoundingClientRect();
+        if (barRect.height > 0) {
+        return barRect.bottom + 8;
+        }
+    }
+    return rect.bottom + 8;
+    }
+
     function positionPopover(pop, anchor) {
     const rect = anchor.getBoundingClientRect();
-    const left = Math.min(window.innerWidth - 272, Math.max(12, rect.left));
+    const popW = pop.offsetWidth || parseFloat(pop.style.width) || 260;
+    const left = Math.min(window.innerWidth - popW - 8, Math.max(8, rect.left));
     pop.style.left = left + 'px';
-    pop.style.top = (rect.bottom + 8) + 'px';
+    pop.style.top = getPopoverTop(anchor) + 'px';
     }
 
     function positionPolygonPopover() {
     if (!el.polygonPopover || !el.toolPolygon) return;
     const rect = el.toolPolygon.getBoundingClientRect();
-    const popW = el.polygonPopover.offsetWidth || 146;
-    const left = Math.min(window.innerWidth - popW - 12, Math.max(12, rect.left + (rect.width - popW) / 2));
+    const popW = el.polygonPopover.offsetWidth || 120;
+    const left = Math.min(window.innerWidth - popW - 8, Math.max(8, rect.left + rect.width / 2 - popW / 2));
     el.polygonPopover.style.left = left + 'px';
     el.polygonPopover.style.top = (rect.bottom + 8) + 'px';
     }
 
     function syncPolygonPopover() {
     if (!el.polygonPopover || !el.toolPolygon) return;
-    const show = state.tool === 'shape-polygon';
+    if (state.tool !== 'shape-polygon') {
+        polygonPopupOpen = false;
+    }
+    const show = state.tool === 'shape-polygon' && polygonPopupOpen;
     el.polygonPopover.classList.toggle('open', show);
     if (show) {
+        el.geoPolygonSides.value = state.polygonSides;
         positionPolygonPopover();
     }
     }
@@ -1181,12 +1209,12 @@
     const pen = isNew ? { color: '#34d399', width: 3.5 } : state.pens.find(p => p.id === penId);
     if (!pen) return;
 
-    el.penPopoverTitle.textContent = isNew ? 'New Pen' : 'Edit Pen';
     el.penColorInput.value = pen.color;
     el.penColorHex.value = pen.color;
     el.penThicknessInput.value = pen.width;
     el.penThicknessVal.textContent = pen.width + ' px';
     el.btnDeletePen.style.display = (!isNew && state.pens.length > 1) ? 'inline-flex' : 'none';
+    el.btnSavePen.style.display = (isNew) ? 'inline-flex' : 'none';
     renderPenSwatches(pen.color);
 
     positionPopover(el.penPopover, anchorBtn);
@@ -1271,13 +1299,15 @@
     closePopovers();
     updateToolbarUI();
     });
-    el.btnClosePenPopover.addEventListener('click', closePopovers);
     el.btnNewPen.addEventListener('click', () => openPenPopover(null, el.btnNewPen));
 
     el.toolEraser.addEventListener('click', () => {
     if (state.tool === 'eraser') {
         if (el.eraserPopover.classList.contains('open')) {
         closePopovers();
+        state.tool = 'pen';
+        updateToolbarUI();
+        renderActiveView();
         } else {
         closePopovers();
         el.eraserRadiusInput.value = state.eraserRadius;
@@ -1315,7 +1345,6 @@
     clearTimeout(eraserSaveTimer);
     dbSetSetting('eraserRadius', state.eraserRadius);
     });
-    el.btnCloseEraserPopover.addEventListener('click', closePopovers);
 
     function renderBucketSwatches(selectedColor) {
     el.bucketSwatches.innerHTML = '';
@@ -1349,19 +1378,16 @@
 
     el.bucketModeLabel.addEventListener('click', (e) => {
     e.stopPropagation();
-    state.tool = 'bucket';
-    updateToolbarUI();
-    if (el.bucketPopover.classList.contains('open')) {
-        closePopovers();
-    } else {
-        openBucketPopover();
-    }
+    el.toolBucket.click();
     });
 
     el.toolBucket.addEventListener('click', () => {
     if (state.tool === 'bucket') {
         if (el.bucketPopover.classList.contains('open')) {
         closePopovers();
+        state.tool = 'pen';
+        updateToolbarUI();
+        renderActiveView();
         } else {
         openBucketPopover();
         }
@@ -1369,9 +1395,9 @@
         state.tool = 'bucket';
         closePopovers();
         updateToolbarUI();
+        renderActiveView();
     }
     });
-    el.btnCloseBucketPopover.addEventListener('click', closePopovers);
     let bucketSwatchRaf = null;
     el.bucketColorInput.addEventListener('input', () => {
     const hex = el.bucketColorInput.value;
@@ -1437,8 +1463,14 @@
 
     el.toolHighlighter.addEventListener('click', () => {
     if (state.tool === 'highlighter') {
-        if (el.highlighterPopover.classList.contains('open')) closePopovers();
-        else openHighlighterPopover();
+        if (el.highlighterPopover.classList.contains('open')) {
+        closePopovers();
+        state.tool = 'pen';
+        updateToolbarUI();
+        renderActiveView();
+        } else {
+        openHighlighterPopover();
+        }
     } else {
         state.tool = 'highlighter';
         closePopovers();
@@ -1446,7 +1478,6 @@
         renderActiveView();
     }
     });
-    el.btnCloseHighlighterPopover.addEventListener('click', closePopovers);
     el.highlighterColorInput.addEventListener('input', () => {
     state.highlighter.color = el.highlighterColorInput.value;
     el.highlighterColorHex.value = state.highlighter.color;
@@ -1472,7 +1503,7 @@
     });
 
     el.toolLaser.addEventListener('click', () => {
-    state.tool = 'laser';
+    state.tool = (state.tool === 'laser') ? 'pen' : 'laser';
     state.selectedImageId = null;
     closePopovers();
     updateToolbarUI();
@@ -2726,7 +2757,22 @@
 
     el.toolLine.addEventListener('click', () => setShapeTool('shape-line'));
     el.toolDashLine.addEventListener('click', () => setShapeTool('shape-dashline'));
-    el.toolArrow.addEventListener('click', () => setShapeTool('shape-arrow'));
+    el.toolArrow.addEventListener('click', () => {
+    if (state.tool === 'shape-arrow') {
+        if (arrowPopupOpen) {
+        state.tool = 'pen';
+        arrowPopupOpen = false;
+        } else {
+        closePopovers();
+        arrowPopupOpen = true;
+        }
+    } else {
+        closePopovers();
+        state.tool = 'shape-arrow';
+        arrowPopupOpen = true;
+    }
+    updateToolbarUI();
+    });
     el.toolCurve.addEventListener('click', () => setShapeTool('shape-curve'));
     el.btnArrowModeEnd.addEventListener('click', () => { state.arrowMode = 'end'; updateToolbarUI(); });
     el.btnArrowModeBoth.addEventListener('click', () => { state.arrowMode = 'both'; updateToolbarUI(); });
@@ -2736,11 +2782,27 @@
     el.toolEllipse.addEventListener('click', () => setShapeTool('shape-ellipse'));
     el.toolTriangle.addEventListener('click', () => setShapeTool('shape-triangle'));
     el.toolPolygon.addEventListener('click', () => {
-    closePopovers();
-    setShapeTool('shape-polygon');
+    if (state.tool === 'shape-polygon') {
+        if (polygonPopupOpen) {
+        state.tool = 'pen';
+        polygonPopupOpen = false;
+        } else {
+        closePopovers();
+        polygonPopupOpen = true;
+        }
+    } else {
+        closePopovers();
+        state.tool = 'shape-polygon';
+        polygonPopupOpen = true;
+    }
+    updateToolbarUI();
     });
     el.geoPolygonSides.addEventListener('input', () => {
     state.polygonSides = Math.max(3, Math.min(16, parseInt(el.geoPolygonSides.value, 10) || 5));
+    });
+    el.geoPolygonSides.addEventListener('change', () => {
+    state.polygonSides = Math.max(3, Math.min(16, parseInt(el.geoPolygonSides.value, 10) || 5));
+    el.geoPolygonSides.value = state.polygonSides;
     });
     // =====================================================================
     // CUSTOM POLYGON TOOL (tap / press to add vertices) — touch & stylus friendly
@@ -4960,6 +5022,13 @@
     renderActiveView();
     });
     el.toolText.addEventListener('click', () => {
+    if (state.tool === 'text') {
+        state.tool = 'pen';
+        closePopovers();
+        updateToolbarUI();
+        renderActiveView();
+        return;
+    }
     state.tool = 'text';
     state.selectedImageId = null;
     state.selectedItem = null;
@@ -4969,6 +5038,13 @@
     showToast('Click anywhere on the canvas to add a textbox');
     });
     el.toolLatex.addEventListener('click', () => {
+    if (state.tool === 'latex') {
+        state.tool = 'pen';
+        closePopovers();
+        updateToolbarUI();
+        renderActiveView();
+        return;
+    }
     state.tool = 'latex';
     state.selectedImageId = null;
     state.selectedItem = null;
@@ -4985,7 +5061,7 @@
         renderThemeList();
         const rect = el.btnTheme.getBoundingClientRect();
         el.themePopover.style.left = Math.min(window.innerWidth - 242, Math.max(12, rect.right - 230)) + 'px';
-        el.themePopover.style.top = (rect.bottom + 8) + 'px';
+        el.themePopover.style.top = getPopoverTop(el.btnTheme) + 'px';
         el.themePopover.classList.add('open');
     }
     });
@@ -5046,7 +5122,7 @@
         syncInfGridPopoverUI();
         const rect = el.btnInfinitePageBorders.getBoundingClientRect();
         el.infGridPopover.style.left = Math.min(window.innerWidth - 260, Math.max(12, rect.right - 248)) + 'px';
-        el.infGridPopover.style.top = (rect.bottom + 8) + 'px';
+        el.infGridPopover.style.top = getPopoverTop(el.btnInfinitePageBorders) + 'px';
         el.infGridPopover.classList.add('open');
         }
     });
@@ -5112,7 +5188,6 @@
         greek: 'ɑβɣ'
     };
     const labelMeasureCtx = document.createElement('canvas').getContext('2d');
-    let labelPopupOpen = false;
 
     // Label font size from pen stroke width. Edit this equation to taste.
     function labelFontSize(strokeWidth) {
@@ -5178,7 +5253,7 @@
     }
 
     // ---- Letter picker popup (below the active label button) ----
-    const labelPopup = document.createElement('div');
+    labelPopup = document.createElement('div');
     labelPopup.id = 'labelPopover';
     labelPopup.className = 'popover label-popover';
     document.body.appendChild(labelPopup);
@@ -5267,13 +5342,19 @@
             const series = btn.dataset.series;
             const tool = 'label-' + series;
             if (state.tool === tool) {
-                labelPopupOpen = !labelPopupOpen; // tap active tool again = show/hide picker
+                if (labelPopupOpen) {
+                    state.tool = 'pen';
+                    labelPopupOpen = false;
+                } else {
+                    closePopovers();
+                    labelPopupOpen = true;
+                }
             } else {
+                closePopovers();
                 state.tool = tool;
                 state.labelSeq[series] = 0;
                 labelPopupOpen = true;
                 state.selectedImageId = null;
-                closePopovers();
             }
             updateToolbarUI();
             renderActiveView();
@@ -5879,9 +5960,6 @@
 
     el.btnSidebarToggle.addEventListener('click', () => {
     el.sidebar.classList.toggle('collapsed');
-    setTimeout(() => {
-        if (getActiveNote()?.mode === 'infinite') resizeInfiniteCanvas();
-    }, 220);
     });
 
     // =====================================================================
@@ -11829,7 +11907,7 @@
     if (getActiveNote()?.mode === 'infinite') {
         resizeInfiniteCanvas();
     }
-    if (state.tool === 'shape-polygon') {
+    if (state.tool === 'shape-polygon' && polygonPopupOpen) {
         positionPolygonPopover();
     }
     });
@@ -11837,14 +11915,14 @@
     const geoToolbarEl = document.getElementById('geometryToolbar');
     if (geoToolbarEl) {
     geoToolbarEl.addEventListener('scroll', () => {
-        if (state.tool === 'shape-polygon') {
+        if (state.tool === 'shape-polygon' && polygonPopupOpen) {
         positionPolygonPopover();
         }
     });
     }
 
     window.addEventListener('mousedown', (e) => {
-    if (!e.target.closest('.popover') && !e.target.closest('.pen-btn') && !e.target.closest('#btnNewPen') && !e.target.closest('#toolEraser') && !e.target.closest('#toolBucket') && !e.target.closest('#btnTheme') && !e.target.closest('#toolSelect') && !e.target.closest('.geo-label-btn')) {
+    if (!e.target.closest('.popover') && !e.target.closest('.pen-btn') && !e.target.closest('#btnNewPen') && !e.target.closest('#toolEraser') && !e.target.closest('#toolHighlighter') && !e.target.closest('#toolBucket') && !e.target.closest('#btnTheme') && !e.target.closest('#btnGeoSnapSettings') && !e.target.closest('#btnInfinitePageBorders') && !e.target.closest('#toolSelect') && !e.target.closest('#toolArrow') && !e.target.closest('#toolPolygon') && !e.target.closest('.geo-label-btn')) {
         closePopovers();
     }
     if (!e.target.closest('#canvasContextMenu')) {
