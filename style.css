@@ -65,7 +65,7 @@ html, body {
 .topbar-left, .topbar-center, .topbar-right {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 2px;
 }
 
 .topbar-left {
@@ -1384,14 +1384,15 @@ input[type="range"] {
     font-variant-numeric: tabular-nums;
 }
 
-/* ---- Bigger tap targets on touch / stylus tablets ---- */
+/* ---- Bigger tap targets on touch / stylus tablets ---- (commented out as not needed for now)
 @media (pointer: coarse) {
     .geometry-toolbar { height: 56px; gap: 8px; }
     .geo-btn { height: 44px; width: 44px; }
     .geo-arrow-opt { height: 38px; width: 42px; }
     .geo-arrow-mode-wrap { height: 44px; }
+    .geo-label-btn { min-width: 48px; font-size: 17px; }
 }
-
+*/
 
 /* ---- Point label tools (right end of geometry toolbar) ---- */
 .geo-label-section {
@@ -1407,9 +1408,6 @@ input[type="range"] {
     font-family: var(--font-sans);
     font-size: 10px;
     font-weight: 700;
-}
-@media (pointer: coarse) {
-    .geo-label-btn { min-width: 48px; font-size: 17px; }
 }
 
 
