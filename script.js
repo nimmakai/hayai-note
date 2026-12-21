@@ -6865,6 +6865,64 @@
     return chains.map(c => ({ ...stroke, id: uid('st'), points: c, closed: false, _bbox: null }));
     }
 
+    const fillMaskDataCache = new Map();
+
+    function getFillMaskData(maskDataUrl) {
+    if (!maskDataUrl) return null;
+    const cached = fillMaskDataCache.get(maskDataUrl);
+    if (cached) return cached;
+    const img = getCachedImage(maskDataUrl);
+    if (!img || !img.complete || img.naturalWidth === 0) return null;
+    const cw = img.naturalWidth;
+    const ch = img.naturalHeight;
+    const c = document.createElement('canvas');
+    c.width = cw;
+    c.height = ch;
+    const cctx = c.getContext('2d');
+    cctx.drawImage(img, 0, 0, cw, ch);
+    const data = cctx.getImageData(0, 0, cw, ch).data;
+    if (fillMaskDataCache.size > 60) fillMaskDataCache.clear();
+    const entry = { w: cw, h: ch, data };
+    fillMaskDataCache.set(maskDataUrl, entry);
+    return entry;
+    }
+
+    function fillMaskHitBySegment(fl, ax, ay, bx, by, radius) {
+    if (!fl || !fl.w || !fl.h) return false;
+    if (!segHitsRect(ax, ay, bx, by, fl.x, fl.y, fl.w, fl.h, radius)) return false;
+    const mask = getFillMaskData(fl.maskDataUrl);
+    if (!mask) return false;
+
+    const sx = mask.w / fl.w;
+    const sy = mask.h / fl.h;
+    const x0 = Math.max(0, Math.floor((Math.min(ax, bx) - radius - fl.x) * sx));
+    const x1 = Math.min(mask.w - 1, Math.ceil((Math.max(ax, bx) + radius - fl.x) * sx));
+    const y0 = Math.max(0, Math.floor((Math.min(ay, by) - radius - fl.y) * sy));
+    const y1 = Math.min(mask.h - 1, Math.ceil((Math.max(ay, by) + radius - fl.y) * sy));
+    if (x0 > x1 || y0 > y1) return false;
+
+    const rSq = radius * radius;
+    const minPixR = Math.min(radius * sx, radius * sy);
+    const step = Math.max(1, Math.min(4, Math.floor(minPixR / 6)));
+    const data = mask.data;
+    const mw = mask.w;
+    const invSx = 1 / sx;
+    const invSy = 1 / sy;
+
+    for (let py = y0; py <= y1; py += step) {
+        const wy = fl.y + (py + 0.5) * invSy;
+        const row = py * mw;
+        for (let px = x0; px <= x1; px += step) {
+        if (data[(row + px) * 4 + 3] <= 20) continue;
+        const wx = fl.x + (px + 0.5) * invSx;
+        if (distToSegmentSq(wx, wy, ax, ay, bx, by) <= rSq) {
+            return true;
+        }
+        }
+    }
+    return false;
+    }
+
     function eraseAtSegment(page, ax, ay, bx, by, radius, mode = 'size') {
     const layer = getActiveLayer(page);
     if (!layer) return false;
@@ -6966,6 +7024,26 @@
         if (labelErased) {
         layer.texts = nextTexts;
         syncLabelCounters();
+        }
+    }
+
+    if (layer.fills && layer.fills.length) {
+        const nextFills = [];
+        let fillErased = false;
+        for (const fl of layer.fills) {
+        if (fl.locked) {
+            nextFills.push(fl);
+            continue;
+        }
+        if (fillMaskHitBySegment(fl, ax, ay, bx, by, radius)) {
+            changed = true;
+            fillErased = true;
+        } else {
+            nextFills.push(fl);
+        }
+        }
+        if (fillErased) {
+        layer.fills = nextFills;
         }
     }
 
