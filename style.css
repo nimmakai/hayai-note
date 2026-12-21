@@ -1470,3 +1470,26 @@ input[type="range"] {
     border-radius: var(--radius-md);
     z-index: 61;
 }
+
+/* ---- Number & unit tool ---- */
+.geo-num-btn { width:auto; min-width:25px; padding:0; font-family:var(--font-sans); font-size:10px; font-weight:700; }
+
+.num-popover.open { display:flex; flex-direction:column; gap:6px; padding:6px; width:auto; z-index:62; }
+.num-main { display:flex; gap:6px; align-items:stretch; }
+.num-pad { display:grid; grid-template-columns:repeat(3,36px); grid-auto-rows:36px; gap:4px; }
+.num-units { display:flex; flex-direction:column; gap:4px; width:46px; }
+.num-units .num-unit { flex:1; }
+.num-units .num-ext { flex:none; height:18px; font-size:12px; }
+.num-alpha { display:none; grid-template-columns:repeat(8,30px); grid-template-rows:repeat(4,1fr); gap:3px; }
+.num-popover.expanded .num-alpha { display:grid; }
+.num-bottom { display:grid; grid-template-columns:repeat(6,1fr); gap:4px; }
+.num-bottom .num-key { height:32px; }
+.num-key {
+    min-width:0; padding:0; border:1px solid var(--border); border-radius:6px;
+    background:var(--bg-elevated); color:var(--text-primary);
+    font-family:var(--font-sans); font-size:14px; font-weight:600;
+    cursor:pointer; touch-action:manipulation;
+}
+.num-key:active { background:var(--accent-dim); color:var(--accent); }
+.num-key:disabled { opacity:.25; pointer-events:none; }
+.num-done { background:var(--accent); border-color:var(--accent); color:#06131c; }

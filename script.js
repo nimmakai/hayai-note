@@ -562,6 +562,7 @@
     btnSelRotCCW: document.getElementById('btnSelRotCCW'),
     btnSelRotCW: document.getElementById('btnSelRotCW'),
     toolPan: document.getElementById('toolPan'),
+    toolNumUnit: document.getElementById('toolNumUnit'),
     toolText: document.getElementById('toolText'),
     toolLatex: document.getElementById('toolLatex'),
     toolHighlighter: document.getElementById('toolHighlighter'),
@@ -833,6 +834,7 @@
     }
 
     function undo() {
+    closeNumPopover();
     geoSnapCache = null;
     state.geoSnapPoint = null;
     const note = getActiveNote();
@@ -851,6 +853,7 @@
     }
 
     function redo() {
+    closeNumPopover();
     geoSnapCache = null;
     state.geoSnapPoint = null;
     const note = getActiveNote();
@@ -1020,6 +1023,8 @@
     el.toolDimAngle.classList.toggle('active', state.tool === 'dim-angle');
     el.toolTrim.classList.toggle('active', state.tool === 'trim');
     updateLabelButtons();
+    el.toolNumUnit.classList.toggle('active', state.tool === 'label-num');
+    if (state.tool !== 'label-num' && numCtx) closeNumPopover();
     const sOpt = state.snapOptions;
     const snapVals = [!!sOpt.endpoint, !!sOpt.intersection, !!sOpt.center, !!sOpt.stroke];
     const snapOnCount = snapVals.filter(Boolean).length;
@@ -1094,6 +1099,7 @@
     let labelPopup = null;
 
     function closePopovers() {
+    closeNumPopover();
     el.penPopover.classList.remove('open');
     el.eraserPopover.classList.remove('open');
     el.themePopover.classList.remove('open');
@@ -5368,6 +5374,177 @@
     window.addEventListener('resize', renderLabelPopup);
     window.addEventListener('resize', renderArrowPopup);
 
+// =====================================================================
+// 7F. NUMBER & UNIT TOOL (tool id: 'label-num')
+// =====================================================================
+const NUM_UNITS = ['m', 'ms⁻¹', 'F', 's'];
+const NUM_LETTERS = 'abcdefghijklmnopqrstuvwxyz'.split('');
+const NUM_CUSTOM = ['', '', '', '', '', '']; // <- your 6 extra characters go here
+const NUM_EXPONENTS = ['³', '²', '⁻¹', '⁻²', '⁻³'];
+const NUM_THIN = '\u202F'; // narrow no-break space between number and unit
+let numCtx = null;
+let numExpanded = false;
+
+const numPop = document.createElement('div');
+numPop.id = 'numPopover';
+numPop.className = 'popover num-popover';
+document.body.appendChild(numPop);
+
+const numDot = document.createElement('div');
+numDot.style.cssText = 'position:fixed;width:8px;height:8px;border-radius:50%;background:var(--accent);transform:translate(-50%,-50%);pointer-events:none;z-index:61;display:none;';
+document.body.appendChild(numDot);
+
+function numDiv(cls) { const d = document.createElement('div'); d.className = cls; return d; }
+function numBtn(parent, label, onTap, cls = '') {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'num-key ' + cls;
+    b.textContent = label;
+    if (!label) b.disabled = true;
+    b.addEventListener('click', onTap);
+    parent.appendChild(b);
+    return b;
+}
+
+const numPad = numDiv('num-pad');
+['1','2','3','4','5','6','7','8','9','.','0','⌫'].forEach(k =>
+    numBtn(numPad, k, () => (k === '⌫' ? numBackspace() : numInsert(k, 'digit'))));
+const numUnits = numDiv('num-units');
+NUM_UNITS.forEach(u => numBtn(numUnits, u, () => numInsert(u, 'unit'), 'num-unit'));
+const numExtBtn = numBtn(numUnits, '›', () => setNumExpanded(!numExpanded, true), 'num-ext');
+const numAlpha = numDiv('num-alpha');
+[...NUM_LETTERS, ...NUM_CUSTOM].forEach(ch => numBtn(numAlpha, ch, () => numInsert(ch, 'unit')));
+const numMain = numDiv('num-main');
+numMain.append(numPad, numUnits, numAlpha);
+const numBottom = numDiv('num-bottom');
+NUM_EXPONENTS.forEach(x => numBtn(numBottom, x, () => numInsert(x, 'exp')));
+numBtn(numBottom, 'Done', () => closeNumPopover(), 'num-done');
+numPop.append(numMain, numBottom);
+numPop.addEventListener('mousedown', (e) => e.preventDefault()); // keep focus off buttons
+
+function setNumExpanded(v, persist) {
+    numExpanded = !!v;
+    numPop.classList.toggle('expanded', numExpanded);
+    numExtBtn.textContent = numExpanded ? '‹' : '›';
+    if (persist) dbSetSetting('numExpanded', numExpanded);
+    if (numCtx) numPosition(numCtx.cx, numCtx.cy, false);
+}
+
+function numPosition(cx, cy, recenter) {
+    const w = numPop.offsetWidth, h = numPop.offsetHeight;
+    if (recenter) numCtx.left = cx - w / 2;
+    const left = Math.max(8, Math.min(window.innerWidth - w - 8, numCtx.left));
+    let top = cy - h - 18;
+    if (top < 8) top = Math.min(window.innerHeight - h - 8, cy + 18);
+    numPop.style.left = left + 'px';
+    numPop.style.top = top + 'px';
+}
+
+function openNumPopover(pageIdx, pt, clientX, clientY) {
+    closePopovers(); // also closes the previous number popover
+    const pen = state.pens.find(p => p.id === state.activePenId) || state.pens[0];
+    if (!pen) return;
+    numCtx = {
+        pageIdx, pt: { x: pt.x, y: pt.y }, cx: clientX, cy: clientY, left: 0,
+        buffer: '', textObj: null, pushed: false,
+        color: pen.color, fontSize: labelFontSize(pen.width)
+    };
+    numPop.classList.add('open');
+    numDot.style.left = clientX + 'px';
+    numDot.style.top = clientY + 'px';
+    numDot.style.display = 'block';
+    numPosition(clientX, clientY, true);
+}
+
+function closeNumPopover() {
+    if (!numCtx) return;
+    const c = numCtx;
+    numCtx = null;
+    numPop.classList.remove('open');
+    numDot.style.display = 'none';
+    // Opened but nothing typed (or fully deleted): drop the unused undo step
+    if (c.pushed && !c.textObj) {
+        state.undoStack.pop();
+        updateUndoRedoUI();
+    }
+}
+
+function numInsert(s, kind) {
+    if (!numCtx) return;
+    let b = numCtx.buffer;
+    if (s === '.' && (b.match(/[0-9.]*$/) || [''])[0].includes('.')) return; // one dot per number
+    const prevNum = /[0-9.]$/.test(b);
+    if (kind === 'unit' && prevNum) b += NUM_THIN;
+    else if (kind === 'digit' && b && !prevNum && !b.endsWith(NUM_THIN)) b += NUM_THIN;
+    numCtx.buffer = b + s;
+    numRefresh();
+}
+
+function numBackspace() {
+    if (!numCtx) return;
+    const chars = Array.from(numCtx.buffer);
+    chars.pop();
+    if (chars[chars.length - 1] === NUM_THIN) chars.pop();
+    numCtx.buffer = chars.join('');
+    numRefresh();
+}
+
+// Live-updates a single text object on the canvas as the user types
+function numRefresh() {
+    const c = numCtx;
+    if (!c) return;
+    const note = getActiveNote();
+    const page = note ? ensurePageLayers(note.pages[c.pageIdx]) : null;
+    if (!page) return;
+    const layer = getActiveLayer(page);
+    if (!layer.texts) layer.texts = [];
+    if (!c.buffer) {
+        if (c.textObj) {
+            layer.texts = layer.texts.filter(t => t !== c.textObj);
+            c.textObj = null;
+        }
+    } else {
+        if (!c.textObj) {
+            if (!c.pushed) { pushUndoSnapshot(); c.pushed = true; }
+            c.textObj = {
+                id: uid('txt'), x: c.pt.x, y: c.pt.y, w: 1, h: 1,
+                text: c.buffer, fontFamily: 'sans-serif', fontSize: c.fontSize,
+                color: c.color, labelSeries: 'num' // reuses tight-fit label rendering
+            };
+            layer.texts.push(c.textObj);
+        }
+        c.textObj.text = c.buffer;
+        const box = measureLabelBox(c.buffer, c.fontSize, 'sans-serif');
+        Object.assign(c.textObj, {
+            w: box.w, h: box.h, _w: box.w, _h: box.h,
+            x: c.pt.x,              // left edge anchored at the tap point
+            y: c.pt.y - box.h / 2   // vertically centred on it
+        });
+    }
+    scheduleSave();
+    renderSinglePage(c.pageIdx);
+}
+
+el.toolNumUnit.addEventListener('click', () => {
+    closePopovers();
+    setShapeTool('label-num');
+});
+
+// Physical keyboard support while the popover is open
+// (also stops Numpad digits from switching pens)
+window.addEventListener('keydown', (e) => {
+    if (!numCtx || e.ctrlKey || e.metaKey || e.altKey) return;
+    const ae = document.activeElement;
+    if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT')) return;
+    if (/^[0-9.]$/.test(e.key)) { e.preventDefault(); e.stopImmediatePropagation(); numInsert(e.key, 'digit'); }
+    else if (/^[a-z]$/.test(e.key)) { e.preventDefault(); e.stopImmediatePropagation(); numInsert(e.key, 'unit'); }
+    else if (e.key === 'Backspace') { e.preventDefault(); e.stopImmediatePropagation(); numBackspace(); }
+    else if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); closeNumPopover(); }
+}, true);
+
+// Popover is anchored to screen coordinates, so close it when the page scrolls
+el.pageScrollArea.addEventListener('scroll', closeNumPopover, { passive: true });
+
     el.btnUndo.addEventListener('click', undo);
     el.btnRedo.addEventListener('click', redo);
 
@@ -5922,6 +6099,7 @@
     function renderLayersPanel() { /* Layers removed — unified z-order surface */ }
 
     function openNote(noteId) {
+    closeNumPopover();
     const note = state.notes.find(n => n.id === noteId);
     if (!note) return;
     state.activeNoteId = note.id;
@@ -8245,6 +8423,7 @@
     }
 
     function scheduleNavRender() {
+    closeNumPopover();
     if (navRafId !== null) return;
     navRafId = requestAnimationFrame(() => {
         navRafId = null;
@@ -10390,7 +10569,8 @@
         activePointer = null;
         try { if (canvas.hasPointerCapture && canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId); } catch (_) {}
         if (e.type !== 'pointercancel' && Math.hypot(e.clientX - lp.startClientX, e.clientY - lp.startClientY) <= 20) {
-            placeGeoLabel(lp.pageIdx, lp.pt, lp.series);
+            if (lp.series === 'num') openNumPopover(lp.pageIdx, lp.pt, lp.startClientX, lp.startClientY);
+            else placeGeoLabel(lp.pageIdx, lp.pt, lp.series);
         }
         return;
         }
@@ -12000,7 +12180,7 @@
     }
 
     window.addEventListener('mousedown', (e) => {
-    if (!e.target.closest('.popover') && !e.target.closest('.pen-btn') && !e.target.closest('#btnNewPen') && !e.target.closest('#toolEraser') && !e.target.closest('#toolHighlighter') && !e.target.closest('#toolBucket') && !e.target.closest('#btnTheme') && !e.target.closest('#btnGeoSnapSettings') && !e.target.closest('#btnInfinitePageBorders') && !e.target.closest('#toolSelect') && !e.target.closest('#toolArrow') && !e.target.closest('#toolPolygon') && !e.target.closest('.geo-label-btn')) {
+    if (!e.target.closest('.popover') && !e.target.closest('.pen-btn') && !e.target.closest('#btnNewPen') && !e.target.closest('#toolEraser') && !e.target.closest('#toolHighlighter') && !e.target.closest('#toolBucket') && !e.target.closest('#btnTheme') && !e.target.closest('#btnGeoSnapSettings') && !e.target.closest('#btnInfinitePageBorders') && !e.target.closest('#toolSelect') && !e.target.closest('#toolArrow') && !e.target.closest('#toolPolygon') && !e.target.closest('.geo-label-btn') && !(numCtx && state.tool === 'label-num' && e.target.closest('canvas.draw-canvas'))) {
         closePopovers();
     }
     if (!e.target.closest('#canvasContextMenu')) {
@@ -12194,6 +12374,7 @@
     state.eraserMode = await dbGetSetting('eraserMode', 'size');
     state.eraserRadius = await dbGetSetting('eraserRadius', 18);
     state.pressureEnabled = await dbGetSetting('pressureEnabled', true);
+    setNumExpanded(await dbGetSetting('numExpanded', false), false);
     state.penOnly = await dbGetSetting('penOnly', false);
     state.showInfinitePageBorders = await dbGetSetting('showInfinitePageBorders', false);
     state.infinitePagePreset = await dbGetSetting('infinitePagePreset', 'A4');
