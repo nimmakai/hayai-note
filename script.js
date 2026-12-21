@@ -5197,7 +5197,7 @@
 
     // Label font size from pen stroke width. Edit this equation to taste.
     function labelFontSize(strokeWidth) {
-        return Math.max(16, Math.round(14 + strokeWidth * 3));
+        return Math.max(16, Math.round(14 + strokeWidth * 1));
     }
 
     function getLabelText(series, idx) {
@@ -9549,7 +9549,7 @@ el.pageScrollArea.addEventListener('scroll', closeNumPopover, { passive: true })
         e.preventDefault();
         const dy = activePointer.startY - e.clientY;
         const minW = activePointer.isHL ? 6 : 1;
-        const maxW = activePointer.isHL ? 44 : 36;
+        const maxW = activePointer.isHL ? 44 : 24;
         const stepMult = activePointer.isHL ? 1 : 2;
         const nextW = Math.max(minW, Math.min(maxW, Math.round((activePointer.startW + dy * 0.05) * stepMult) / stepMult));
         activePointer.pen.width = nextW;
