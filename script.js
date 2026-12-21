@@ -592,6 +592,7 @@
     toolLine: document.getElementById('toolLine'),
     toolDashLine: document.getElementById('toolDashLine'),
     toolArrow: document.getElementById('toolArrow'),
+    toolCurve: document.getElementById('toolCurve'),
     geoArrowModeWrap: document.getElementById('geoArrowModeWrap'),
     btnArrowModeEnd: document.getElementById('btnArrowModeEnd'),
     btnArrowModeBoth: document.getElementById('btnArrowModeBoth'),
@@ -969,6 +970,7 @@
     el.toolLine.classList.toggle('active', state.tool === 'shape-line');
     el.toolDashLine.classList.toggle('active', state.tool === 'shape-dashline');
     el.toolArrow.classList.toggle('active', state.tool === 'shape-arrow');
+    el.toolCurve.classList.toggle('active', state.tool === 'shape-curve');
     renderArrowPopup();
     el.btnArrowModeEnd.classList.toggle('active', state.arrowMode === 'end');
     el.btnArrowModeBoth.classList.toggle('active', state.arrowMode === 'both');
@@ -2577,6 +2579,75 @@
     return strokeObj;
     }
 
+    // =====================================================================
+    // 3-POINT SMOOTH CURVE: arc through START, MIDDLE (by path length), END
+    // =====================================================================
+    function buildThreePointCurve(raw, z) {
+    const P0 = raw[0];
+    const P2 = raw[raw.length - 1];
+    const cum = [0];
+    for (let i = 1; i < raw.length; i++) {
+        cum.push(cum[i - 1] + Math.hypot(raw[i].x - raw[i - 1].x, raw[i].y - raw[i - 1].y));
+    }
+    const half = cum[cum.length - 1] / 2;
+    let M = raw[0];
+    for (let i = 1; i < raw.length; i++) {
+        if (cum[i] >= half) {
+        const seg = cum[i] - cum[i - 1];
+        const t = seg > 1e-9 ? (half - cum[i - 1]) / seg : 0;
+        M = { x: raw[i - 1].x + (raw[i].x - raw[i - 1].x) * t, y: raw[i - 1].y + (raw[i].y - raw[i - 1].y) * t };
+        break;
+        }
+    }
+    if (Math.hypot(P2.x - P0.x, P2.y - P0.y) < 8 / z) return null;
+    const line = { line: true, points: [{ x: P0.x, y: P0.y, p: 0.5 }, { x: P2.x, y: P2.y, p: 0.5 }] };
+
+    const D = 2 * (P0.x * (M.y - P2.y) + M.x * (P2.y - P0.y) + P2.x * (P0.y - M.y));
+    if (Math.abs(D) < 1e-6) return line;
+    const a2 = P0.x * P0.x + P0.y * P0.y;
+    const b2 = M.x * M.x + M.y * M.y;
+    const c2 = P2.x * P2.x + P2.y * P2.y;
+    const cx = (a2 * (M.y - P2.y) + b2 * (P2.y - P0.y) + c2 * (P0.y - M.y)) / D;
+    const cy = (a2 * (P2.x - M.x) + b2 * (P0.x - P2.x) + c2 * (M.x - P0.x)) / D;
+    const r = Math.hypot(P0.x - cx, P0.y - cy);
+    if (!isFinite(r) || r > 5000) return line;
+
+    const a0 = Math.atan2(P0.y - cy, P0.x - cx);
+    const aM = Math.atan2(M.y - cy, M.x - cx);
+    const aE = Math.atan2(P2.y - cy, P2.x - cx);
+    const TWO = Math.PI * 2;
+    const norm = (v) => ((v % TWO) + TWO) % TWO;
+    const d1 = norm(aM - a0), d2 = norm(aE - a0);
+    const sweep = d1 < d2 ? d2 : -(TWO - d2);
+    const steps = Math.max(16, Math.min(240, Math.ceil((Math.abs(sweep) * r) / 3)));
+    const points = [{ x: P0.x, y: P0.y, p: 0.5 }];
+    for (let i = 1; i < steps; i++) {
+        const a = a0 + (sweep * i) / steps;
+        points.push({ x: cx + r * Math.cos(a), y: cy + r * Math.sin(a), p: 0.5 });
+    }
+    points.push({ x: P2.x, y: P2.y, p: 0.5 });
+    return { line: false, points, geoCenter: { x: cx, y: cy }, geoRadius: r };
+    }
+
+    function applyThreePointCurve(stroke, raw, z) {
+    const res = buildThreePointCurve(raw, z);
+    if (!res) {
+        stroke.points = [{ x: raw[0].x, y: raw[0].y, p: 0.5 }];
+        delete stroke.geoCenter; delete stroke.geoRadius; delete stroke.sharp;
+    } else {
+        stroke.points = res.points;
+        if (res.line) {
+        stroke.sharp = true;
+        delete stroke.geoCenter; delete stroke.geoRadius;
+        } else {
+        delete stroke.sharp;
+        stroke.geoCenter = res.geoCenter;
+        stroke.geoRadius = res.geoRadius;
+        }
+    }
+    stroke._bbox = null;
+    delete stroke._renderCache;
+    }
     function getViewportWorldCenter() {
     const note = getActiveNote();
     if (!note) return { x: 240, y: 240 };
@@ -2656,6 +2727,7 @@
     el.toolLine.addEventListener('click', () => setShapeTool('shape-line'));
     el.toolDashLine.addEventListener('click', () => setShapeTool('shape-dashline'));
     el.toolArrow.addEventListener('click', () => setShapeTool('shape-arrow'));
+    el.toolCurve.addEventListener('click', () => setShapeTool('shape-curve'));
     el.btnArrowModeEnd.addEventListener('click', () => { state.arrowMode = 'end'; updateToolbarUI(); });
     el.btnArrowModeBoth.addEventListener('click', () => { state.arrowMode = 'both'; updateToolbarUI(); });
     el.btnArrowModeMid.addEventListener('click', () => { state.arrowMode = 'middle'; updateToolbarUI(); });
@@ -8064,6 +8136,23 @@
         };
         return;
         }
+        if (state.tool === 'shape-curve') {
+        const pen = state.pens.find(p => p.id === state.activePenId) || state.pens[0];
+        if (!pen) return;
+        const sPt = snapGeoPoint(pt, page, z);
+        pushUndoSnapshot();
+        snapshotCanvasToLiveCache(canvas);
+        const curveStroke = { id: uid('st'), color: pen.color, width: pen.width, points: [{ x: sPt.x, y: sPt.y, p: 0.5 }], _bbox: null };
+        activePointer = {
+            id: e.pointerId,
+            mode: 'curve',
+            pageIdx,
+            raw: [{ x: sPt.x, y: sPt.y }],
+            stroke: curveStroke
+        };
+        renderLiveStrokeWithCache(canvas, curveStroke, isInfinite);
+        return;
+        }
         if (state.tool === 'shape-polypen') {
         const pen = state.pens.find(p => p.id === state.activePenId) || state.pens[0];
         if (!pen) return;
@@ -9259,6 +9348,43 @@
         return;
         }
 
+        if (activePointer.mode === 'curve') {
+        const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+        const zC = isInfinite ? state.zoom : 1;
+        const rawC = activePointer.raw;
+        for (const ev of events) {
+            const p = getCanvasPoint(canvas, ev, isInfinite);
+            const l = rawC[rawC.length - 1];
+            if (!l || Math.hypot(p.x - l.x, p.y - l.y) >= 1.5 / zC) rawC.push({ x: p.x, y: p.y });
+        }
+        const input = rawC.slice();
+        if (input.length > 1) {
+            const sEnd = snapGeoPoint(input[input.length - 1], page, zC);
+            input[input.length - 1] = { x: sEnd.x, y: sEnd.y };
+        }
+        applyThreePointCurve(activePointer.stroke, input, zC);
+        renderLiveStrokeWithCache(canvas, activePointer.stroke, isInfinite);
+        if (state.geoSnapPoint) {
+            const sp = state.geoSnapPoint;
+            const dpr = window.devicePixelRatio || 1;
+            const sctx = canvas.getContext('2d');
+            sctx.save();
+            if (isInfinite) {
+            sctx.setTransform(dpr * state.zoom, 0, 0, dpr * state.zoom, state.panX * dpr, state.panY * dpr);
+            } else {
+            const lw = parseFloat(canvas.dataset.logicalW);
+            const lh = parseFloat(canvas.dataset.logicalH);
+            sctx.setTransform(lw > 0 ? canvas.width / lw : dpr * state.zoom, 0, 0, lh > 0 ? canvas.height / lh : dpr * state.zoom, 0, 0);
+            }
+            sctx.strokeStyle = '#22c55e';
+            sctx.lineWidth = 2 / zC;
+            sctx.beginPath();
+            sctx.arc(sp.x, sp.y, 7 / zC, 0, Math.PI * 2);
+            sctx.stroke();
+            sctx.restore();
+        }
+        return;
+        }
         if (activePointer.mode === 'draw') {
         if ((e.pointerType === 'pen' || e.pointerType === 'mouse') && e.buttons === 0) {
             endPointer(e);
@@ -10055,6 +10181,23 @@
         return;
         }
 
+        if (activePointer.mode === 'curve' && page) {
+        state.geoSnapPoint = null;
+        geoSnapCache = null;
+        const cl = getActiveLayer(page);
+        const cs = activePointer.stroke;
+        if (cl && e.type !== 'pointercancel' && cs.points.length >= 2) {
+            if (!cl.strokes) cl.strokes = [];
+            cl.strokes.push(cs);
+            scheduleSave();
+        } else {
+            state.undoStack.pop();
+            updateUndoRedoUI();
+        }
+        activePointer = null;
+        renderActiveView();
+        return;
+        }
         if (activePointer.mode === 'shape' && page) {
         state.geoSnapPoint = null;
         geoSnapCache = null;
@@ -10397,6 +10540,7 @@
         state.undoStack.pop();
         updateUndoRedoUI();
         } else if (
+        ap.mode === 'curve' ||
         ap.mode === 'shape' ||
         ((ap.mode === 'erase' || ap.mode === 'trim') && !ap.didChange)
         ) {
