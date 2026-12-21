@@ -5388,7 +5388,7 @@ el.toolLine.addEventListener('click', () => setShapeTool('shape-line'));
 // =====================================================================
 const NUM_UNITS = ['m', 'ms⁻¹', 'F', 's'];
 const NUM_LETTERS = 'abcdefghijklmnopqrstuvwxyz'.split('');
-const NUM_CUSTOM = ['', '', '', '', '', '']; // <- your 6 extra characters go here
+const NUM_CUSTOM = ['Ω', 'µ', '', '', '', '']; // <- your 6 extra characters go here
 const NUM_EXPONENTS = ['³', '²', '⁻¹', '⁻²', '⁻³'];
 const NUM_THIN = '\u202F'; // narrow no-break space between number and unit
 let numCtx = null;
