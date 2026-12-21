@@ -588,6 +588,7 @@
     selOpacityWrap: document.getElementById('selOpacityWrap'),
     selOpacityInput: document.getElementById('selOpacityInput'),
     selOpacityVal: document.getElementById('selOpacityVal'),
+    toolPencil: document.getElementById('toolPencil'),
     toolLine: document.getElementById('toolLine'),
     toolDashLine: document.getElementById('toolDashLine'),
     toolArrow: document.getElementById('toolArrow'),
@@ -971,6 +972,7 @@
     function updateToolbarUI() {
     el.toolSelect.classList.toggle('active', state.tool === 'select' && state.selectMode !== 'lasso');
     if (el.toolLasso) el.toolLasso.classList.toggle('active', state.tool === 'select' && state.selectMode === 'lasso');
+    el.toolPencil.classList.toggle('active', state.tool === 'pen');
     el.toolLine.classList.toggle('active', state.tool === 'shape-line');
     el.toolDashLine.classList.toggle('active', state.tool === 'shape-dashline');
     el.toolArrow.classList.toggle('active', state.tool === 'shape-arrow');
@@ -2761,7 +2763,14 @@
     updateToolbarUI();
     }
 
-    el.toolLine.addEventListener('click', () => setShapeTool('shape-line'));
+    el.toolPencil.addEventListener('click', () => {
+    state.tool = 'pen';
+    state.selectedImageId = null;
+    closePopovers();
+    updateToolbarUI();
+    renderActiveView();
+});
+el.toolLine.addEventListener('click', () => setShapeTool('shape-line'));
     el.toolDashLine.addEventListener('click', () => setShapeTool('shape-dashline'));
     el.toolArrow.addEventListener('click', () => {
     if (state.tool === 'shape-arrow') {
