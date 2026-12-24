@@ -1562,7 +1562,7 @@
     const nowL = performance.now();
     const showCursor = state.tool === 'laser' && state.laser.cursorPt && state.laser.pageIdx === pageIdx;
     const lPts = state.laser.points.length > 0
-        ? state.laser.points.filter(p => p.pageIdx === pageIdx && (nowL - p.t) < 1350)
+        ? state.laser.points.filter(p => p.pageIdx === pageIdx && (nowL - p.t) < 3000)
         : [];
     if (lPts.length === 0 && !showCursor) {
         state.laser.activePages.delete(pageIdx);
@@ -1649,7 +1649,7 @@
         // Subdivide using midpoint quadratic Bezier smoothing for silky curves
         const samples = [];
         const pushSample = (x, y, t) => {
-            const life = Math.max(0, 1 - (nowL - t) / 1350);
+            const life = Math.max(0, 1 - (nowL - t) / 3000);
             if (samples.length > 0) {
             const prev = samples[samples.length - 1];
             if (Math.hypot(x - prev.x, y - prev.y) < 0.75 / zL) return;
@@ -1683,9 +1683,9 @@
         if (samples.length < 2) continue;
         const headLife = samples[samples.length - 1].life;
         // 3 seamless filled ribbon passes (zero joint overlap beads, ultra-fast)
-        drawRibbon(samples, 9.5, color, 0.24 * Math.min(1, headLife * 1.15));
-        drawRibbon(samples, 4.6, color, 0.62 * Math.min(1, headLife * 1.15));
-        drawRibbon(samples, 1.8, '#ffffff', 0.92 * Math.min(1, headLife * 1.15));
+        //drawRibbon(samples, 9.5, color, 0.24 * Math.min(1, headLife * 1.15));
+        drawRibbon(samples, 4.6, color, 1 * Math.min(1, headLife * 1.15));
+        drawRibbon(samples, 1.8, color, 1 * Math.min(1, headLife * 1.15));
         }
         ctx.restore();
     }
@@ -1715,7 +1715,7 @@
     if (state.laser.rafId) return;
     const tick = () => {
         const now = performance.now();
-        state.laser.points = state.laser.points.filter(p => now - p.t < 1350);
+        state.laser.points = state.laser.points.filter(p => now - p.t < 3000);
         const pagesToUpdate = new Set(state.laser.activePages);
         pagesToUpdate.add(state.laser.pageIdx);
         for (const p of state.laser.points) pagesToUpdate.add(p.pageIdx);
