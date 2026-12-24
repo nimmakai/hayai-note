@@ -1100,7 +1100,7 @@
     let labelPopupOpen = false;
     let labelPopup = null;
 
-    function closePopovers() {
+    function closePopovers(opts) {
     closeNumPopover();
     el.penPopover.classList.remove('open');
     el.eraserPopover.classList.remove('open');
@@ -1113,8 +1113,10 @@
     polygonPopupOpen = false;
     if (el.geoArrowModeWrap) el.geoArrowModeWrap.classList.remove('open');
     arrowPopupOpen = false;
-    if (labelPopup) labelPopup.classList.remove('open');
-    labelPopupOpen = false;
+    if (!(opts && opts.keepLabel === true && state.tool.startsWith('label-'))) {
+        if (labelPopup) labelPopup.classList.remove('open');
+        labelPopupOpen = false;
+    }
     if (el.infGridPopover) el.infGridPopover.classList.remove('open');
     }
 
@@ -7683,7 +7685,7 @@ el.pageScrollArea.addEventListener('scroll', closeNumPopover, { passive: true })
 
         // Top-right lock/unlock badge (right beside delete × badge)
         const bs = 18 / z;
-        const lx = b.x + b.w - 10 / z;
+        const lx = b.x + b.w + 14 / z;
         const ly = b.y - 14 / z;
         ctx.fillStyle = isSelLocked ? '#f59e0b' : '#1e293b';
         ctx.strokeStyle = isSelLocked ? '#fde68a' : '#64748b';
@@ -7709,7 +7711,22 @@ el.pageScrollArea.addEventListener('scroll', closeNumPopover, { passive: true })
         ctx.stroke();
 
         // Top-right delete badge
-        const dx = b.x + b.w + 14 / z;
+        // Duplicate badge (left of lock)
+        const cx = b.x + b.w - 10 / z;
+        const cy = b.y - 14 / z;
+        ctx.fillStyle = '#1e293b';
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 1.3 / z;
+        ctx.beginPath();
+        ctx.arc(cx, cy, bs / 2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.strokeRect(cx - 4 / z, cy - 4 / z, 6 / z, 6 / z);
+        ctx.fillRect(cx - 2 / z, cy - 2 / z, 6 / z, 6 / z);
+        ctx.strokeRect(cx - 2 / z, cy - 2 / z, 6 / z, 6 / z);
+
+        const dx = b.x + b.w + 38 / z;
         const dy = b.y - 14 / z;
         ctx.fillStyle = isSelLocked ? '#475569' : '#ef4444';
         ctx.beginPath();
@@ -8504,7 +8521,7 @@ el.pageScrollArea.addEventListener('scroll', closeNumPopover, { passive: true })
         if (state.editingTextCtx) {
         commitTextEditor();
         }
-        closePopovers();
+        closePopovers({ keepLabel: true });
 
         const isInfinite = note.mode === 'infinite';
         const pageIdx = isInfinite ? 0 : fixedPageIdx;
@@ -8993,11 +9010,15 @@ el.pageScrollArea.addEventListener('scroll', closeNumPopover, { passive: true })
             if (b) {
             // Top-right lock/unlock badge (right beside delete × badge)
             if (Math.hypot(pt.x - (b.x + b.w - 10 / hitScale), pt.y - (b.y - 14 / hitScale)) <= 11 / hitScale) {
+                duplicateSelection();
+                return;
+            }
+            if (Math.hypot(pt.x - (b.x + b.w + 14 / hitScale), pt.y - (b.y - 14 / hitScale)) <= 11 / hitScale) {
                 toggleSelectionLock();
                 return;
             }
             // Top-right delete badge
-            if (Math.hypot(pt.x - (b.x + b.w + 14 / hitScale), pt.y - (b.y - 14 / hitScale)) <= 11 / hitScale) {
+            if (Math.hypot(pt.x - (b.x + b.w + 38 / hitScale), pt.y - (b.y - 14 / hitScale)) <= 11 / hitScale) {
                 deleteCurrentSelection();
                 return;
             }
@@ -12190,7 +12211,7 @@ el.pageScrollArea.addEventListener('scroll', closeNumPopover, { passive: true })
 
     window.addEventListener('mousedown', (e) => {
     if (!e.target.closest('.popover') && !e.target.closest('.pen-btn') && !e.target.closest('#btnNewPen') && !e.target.closest('#toolEraser') && !e.target.closest('#toolHighlighter') && !e.target.closest('#toolBucket') && !e.target.closest('#btnTheme') && !e.target.closest('#btnGeoSnapSettings') && !e.target.closest('#btnInfinitePageBorders') && !e.target.closest('#toolSelect') && !e.target.closest('#toolArrow') && !e.target.closest('#toolPolygon') && !e.target.closest('.geo-label-btn') && !(numCtx && state.tool === 'label-num' && e.target.closest('canvas.draw-canvas'))) {
-        closePopovers();
+        closePopovers({ keepLabel: !!e.target.closest('canvas.draw-canvas, #btnUndo, #btnRedo') });
     }
     if (!e.target.closest('#canvasContextMenu')) {
         closeCanvasContextMenu();
